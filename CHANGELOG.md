@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-01
+
+### Added
+- Install a mini app from a git repo: one repo is one app, with the zip layout at its root. The repo's name must start with `nonladesk-` (`me/nonladesk-color-picker`); the app's id does not change. `nonladesk show <user/repo>` fetches it for review without installing, `nonladesk import <user/repo> --commit <sha>` installs exactly the reviewed commit, and refuses if the repo has moved on
+- Updates from the same repo: `nonladesk outdated` lists apps with a newer version, `nonladesk diff <app>` shows the new CHANGELOG entries and the code diff, `nonladesk import <app>` updates one app
+- Optional `README.md` and `CHANGELOG.md` in an app: shown before installing, in new README and Changelog tabs of the app's details, and only the new entries when updating. Zip export carries them
+- `nonladesk validate [folder]` checks an app repo before it is pushed: repo name, manifest, sizes, icon, JSX syntax, README and CHANGELOG, files outside the layout, unpinned imports, and things that look like secrets
+- The app's details show the repo and commit it was installed from
+
+### Changed
+- Import's second tab is "From git repo": one field, check, install
+- The `nonla-market` skill is now `nonla-share`, with the git repo flow and publishing steps
+
+### Removed
+- Marketplaces (`nonladesk market *`, `marketplace.json`). Apps installed from one stay installed as local apps; the old clones in `~/.nonla-desk/markets` are deleted
+
+## [0.6.1] - 2026-11-27
+
+### Fixed
+- Removing a native app also removes its menu bar icon
+
 ## [0.6.0] - 2026-11-27
 
 ### Added
