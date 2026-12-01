@@ -279,6 +279,8 @@ pub async fn import(app: &AppHandle, result: ImportResult) -> Value {
         "slug": rec.slug,
         "enabled": rec.enabled,
         "updated": updated,
+        "source": rec.source,
+        "commit": rec.source_commit,
         "files": files.iter().map(|(p, n)| json!({ "path": p, "bytes": n })).collect::<Vec<_>>(),
     })
 }

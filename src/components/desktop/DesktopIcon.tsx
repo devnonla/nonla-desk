@@ -1,6 +1,7 @@
 import type React from 'react'
 import { useState } from 'react'
 import { AppWindow, Download, ExternalLink, Pencil, Power, Trash2, X } from '@/components/ui/icons'
+import { repoLabel } from '@/lib/repo'
 import { ContextMenu } from '../ui/ContextMenu'
 import { AppIcon } from './AppIcon'
 import type { AppItem } from './types'
@@ -97,8 +98,8 @@ export function DesktopIcon({
           {
             type: 'label',
             key: 'source',
-            label: app.market
-              ? `From ${app.market} · v${app.version}`
+            label: app.source
+              ? `From ${repoLabel(app.source)} · v${app.version}`
               : `Local app · v${app.version}`,
           },
           { type: 'separator', key: 's0' },

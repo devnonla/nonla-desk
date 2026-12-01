@@ -60,8 +60,3 @@ pub fn socket_path() -> PathBuf {
 pub fn app_dir(id: &str) -> PathBuf {
     apps_dir().join(id)
 }
-
-/// Marketplaces added with `nonladesk market add`: one git clone per folder.
-pub fn markets_dir() -> PathBuf {
-    root_dir().join("markets")
-}

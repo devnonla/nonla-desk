@@ -10,7 +10,7 @@ interface ImportIconProps {
   onOpen: () => void
 }
 
-/** Second desktop icon: install a mini app from a zip or a marketplace. */
+/** Second desktop icon: install a mini app from a zip or a git repo. */
 export function ImportIcon({ active = false, onOpen }: ImportIconProps) {
   return (
     <button

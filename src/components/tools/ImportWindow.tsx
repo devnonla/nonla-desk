@@ -1,12 +1,13 @@
 import { Button, Input, Paragraph, Tabs, Title } from 'devnonla-ui'
 import { useEffect, useRef, useState } from 'react'
 import { useWindows } from '@/hooks/useWindows'
-import { api, type ImportPreview, type MarketListing } from '@/lib/api'
+import { api, type ImportPreview } from '@/lib/api'
 import { onZipQueued, takeZip } from '@/lib/import-queue'
-import { AlertTriangle, ArrowLeft, Check, Upload } from '../ui/icons'
+import { repoLabel } from '@/lib/repo'
+import { AlertTriangle, Check, Upload } from '../ui/icons'
 import { toast } from '../ui/Toast'
 
-type Tab = 'zip' | 'market'
+type Tab = 'zip' | 'git'
 
 const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`)
 
@@ -19,13 +20,25 @@ function Failure({ text }: { text: string }) {
   )
 }
 
-/** Why an install cannot go ahead, or null. A zip never replaces an app; a marketplace only updates its own. */
+/** Why an install cannot go ahead, or null. A zip never replaces an app; a repo only updates its own. */
 function blocker(p: ImportPreview) {
   if (!p.existing) return null
-  if (p.market && p.existing.market === p.market) return null
+  if (p.source && p.existing.sameSource) return null
   return `An app with the id "${p.id}" ("${p.existing.name}") is already installed${
-    p.existing.market ? ` from ${p.existing.market}` : ''
+    p.existing.source ? ` from ${repoLabel(p.existing.source)}` : ''
   }. Delete it first to install this one.`
+}
+
+/** README.md or the new CHANGELOG.md entries: plain text, never rendered as HTML. */
+function Doc({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[12px] font-medium text-(--color-mute)">{title}</span>
+      <pre className="m-0 max-h-64 overflow-y-auto whitespace-pre-wrap wrap-break-word rounded-lg border border-border px-4 py-3 font-sans text-[13px] text-(--color-body)">
+        {text}
+      </pre>
+    </div>
+  )
 }
 
 /** What will be installed, the checks, and the install button. */
@@ -46,8 +59,8 @@ function Preview({
         <span className="text-[15px] font-semibold text-(--color-ink)">{preview.name}</span>
         <span className="text-[12px] text-(--color-mute)">
           {preview.id} · v{preview.version}
-          {preview.market
-            ? ` · ${preview.market}${preview.commit ? ` @ ${preview.commit}` : ''}`
+          {preview.source
+            ? ` · ${repoLabel(preview.source)}${preview.commit ? ` @ ${preview.commit.slice(0, 7)}` : ''}`
             : ''}
         </span>
         {preview.description && (
@@ -67,6 +80,9 @@ function Preview({
           </li>
         ))}
       </ul>
+
+      {preview.changes && <Doc title="What's new" text={preview.changes} />}
+      {preview.readme && <Doc title="README" text={preview.readme} />}
 
       <div className="flex flex-col gap-1 text-[12px] text-(--color-mute)">
         {preview.files.map((f) => (
@@ -188,42 +204,29 @@ function ZipTab({ onDone }: { onDone: (id: string) => void }) {
   )
 }
 
-function MarketTab({ onDone }: { onDone: (id: string) => void }) {
-  // The official marketplace, ready to load; any user/repo works.
-  const [source, setSource] = useState('devnonla/nonladesk-apps')
+function GitTab({ onDone }: { onDone: (id: string) => void }) {
+  const [source, setSource] = useState('')
   const [loading, setLoading] = useState(false)
-  const [market, setMarket] = useState<{ name: string; apps: MarketListing[] } | null>(null)
   const [preview, setPreview] = useState<ImportPreview | null>(null)
-  const [checking, setChecking] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const load = async () => {
+  const check = async () => {
     const value = source.trim()
     if (!value) return
     setLoading(true)
     setError(null)
     setPreview(null)
-    const r = await api.marketOpen(value)
+    const r = await api.sourceInspect(value)
     setLoading(false)
-    if (r.success) setMarket({ name: r.name, apps: r.apps })
-    else setError(r.error)
-  }
-
-  const inspect = async (a: MarketListing) => {
-    const ref = `${a.name}@${a.market}`
-    setChecking(ref)
-    setError(null)
-    const r = await api.marketInspect(ref)
-    setChecking(null)
     if (r.success) setPreview(r.preview)
     else setError(r.error)
   }
 
   const install = async () => {
-    if (!preview?.market) return
+    if (!preview?.source || !preview.commit) return
     setBusy(true)
-    const r = await api.marketInstall(`${preview.id}@${preview.market}`)
+    const r = await api.sourceInstall(preview.source, preview.commit)
     setBusy(false)
     if (!r.success) {
       setError(r.error)
@@ -231,20 +234,8 @@ function MarketTab({ onDone }: { onDone: (id: string) => void }) {
     }
     toast.success(r.updated ? `Updated "${r.name}"` : `Installed "${r.name}" (turned off)`)
     setPreview(null)
-    setMarket(null)
+    setSource('')
     onDone(r.id)
-  }
-
-  if (preview) {
-    return (
-      <div className="flex flex-col gap-4">
-        <Button type="text" className="self-start" onClick={() => setPreview(null)}>
-          <ArrowLeft size={14} /> {market?.name ?? 'Back'}
-        </Button>
-        {error && <Failure text={error} />}
-        <Preview preview={preview} busy={busy} onInstall={() => void install()} />
-      </div>
-    )
   }
 
   return (
@@ -253,71 +244,30 @@ function MarketTab({ onDone }: { onDone: (id: string) => void }) {
         className="flex items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault()
-          void load()
+          void check()
         }}
       >
         <Input
           value={source}
           onChange={(e) => setSource(e.target.value)}
-          placeholder="user/repo, e.g. devnonla/nonladesk-apps"
+          placeholder="user/nonladesk-app or a git URL"
           className="flex-1"
         />
         <Button htmlType="submit" type="primary" loading={loading} disabled={!source.trim()}>
-          Load
+          Check
         </Button>
       </form>
       <Paragraph className="text-muted-foreground">
-        A marketplace is someone&apos;s git repo of mini apps. Loading it only downloads the list;
-        nothing is installed until you choose an app.
+        One repo is one mini app, named nonladesk-something. Checking only downloads it; nothing is
+        installed until you press Install, and updates come from the same repo.
       </Paragraph>
       {error && <Failure text={error} />}
-      {market && (
-        <div className="flex flex-col rounded-lg border border-border">
-          {market.apps.length === 0 && (
-            <span className="px-4 py-3 text-[13px] text-(--color-mute)">
-              This marketplace is empty.
-            </span>
-          )}
-          {market.apps.map((a) => {
-            const ref = `${a.name}@${a.market}`
-            return (
-              <div
-                key={ref}
-                className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 last:border-b-0"
-              >
-                <div className="flex flex-col min-w-0">
-                  <span className="truncate text-[13px] font-medium text-(--color-ink)">
-                    {a.title || a.name}
-                  </span>
-                  <span className="truncate text-[12px] text-(--color-mute)">
-                    {[
-                      a.description,
-                      `v${a.version}`,
-                      a.update
-                        ? `installed ${a.installed}, update available`
-                        : a.installed && 'installed',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                </div>
-                {a.installed && !a.update ? (
-                  <span className="text-[12px] text-(--color-mute)">Installed</span>
-                ) : (
-                  <Button loading={checking === ref} onClick={() => void inspect(a)}>
-                    {a.update ? 'Update…' : 'Install…'}
-                  </Button>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      )}
+      {preview && <Preview preview={preview} busy={busy} onInstall={() => void install()} />}
     </div>
   )
 }
 
-/** Install a mini app from a zip or a marketplace: pick, check, install (turned off). */
+/** Install a mini app from a zip or a git repo: pick, check, install (turned off). */
 export default function ImportWindow() {
   const [tab, setTab] = useState<Tab>('zip')
   const { open } = useWindows()
@@ -336,13 +286,13 @@ export default function ImportWindow() {
         <Tabs
           items={[
             { key: 'zip', label: 'From zip' },
-            { key: 'market', label: 'From marketplace' },
+            { key: 'git', label: 'From git repo' },
           ]}
           activeKey={tab}
           onChange={(k) => setTab(k as Tab)}
           aria-label="Import from"
         />
-        {tab === 'zip' ? <ZipTab onDone={done} /> : <MarketTab onDone={done} />}
+        {tab === 'zip' ? <ZipTab onDone={done} /> : <GitTab onDone={done} />}
       </div>
     </div>
   )

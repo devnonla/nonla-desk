@@ -12,7 +12,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
 use crate::miniapp::{self, CreateInput, FileKind, UpdateInput};
-use crate::{backend, bundle, check, market, ops, paths, runtime, shell};
+use crate::{backend, bundle, check, ops, paths, runtime, shell, source};
 
 #[derive(Deserialize)]
 struct Request {
@@ -325,6 +325,14 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
         }
 
         "import" => {
+            let force = args["force"].as_bool() == Some(true);
+            // A git repo, or an installed app to update from its repo.
+            if let Some(reference) = opt(args, "source") {
+                let commit = opt(args, "commit");
+                let result =
+                    blocking(move || source::install(&reference, commit.as_deref(), force)).await?;
+                return Ok(ops::import(app, result).await);
+            }
             let path = PathBuf::from(req(args, "path")?);
             let bundle = if path.is_dir() {
                 miniapp::bundle_from_dir(&path)?
@@ -332,10 +340,11 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
                 let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                 miniapp::bundle_from_zip(&bytes)?
             };
-            let mut result = miniapp::import_bundle(bundle, args["force"].as_bool() == Some(true))?;
-            // Local code now: a marketplace no longer updates it.
-            if result.app.market.take().is_some() {
-                miniapp::set_market(&result.app.id, None)?;
+            let mut result = miniapp::import_bundle(bundle, force)?;
+            // Local code now: its repo no longer updates it.
+            if result.app.source.take().is_some() {
+                result.app.source_commit = None;
+                miniapp::set_source(&result.app.id, None)?;
             }
             Ok(ops::import(app, result).await)
         }
@@ -348,40 +357,14 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             Ok(json!({ "id": rec.id, "name": rec.name, "path": out }))
         }
 
-        "market_add" => {
-            let (source, name) = (req(args, "source")?, opt(args, "name"));
-            blocking(move || market::add(&source, name.as_deref())).await
+        "show" => {
+            let source = req(args, "source")?;
+            blocking(move || source::inspect(&source, true)).await
         }
-        "market_list" => Ok(Value::Array(blocking(market::list_markets).await?)),
-        "market_update" => {
-            let name = opt(args, "name");
-            blocking(move || market::update(name.as_deref())).await
-        }
-        "market_remove" => {
-            let name = req(args, "name")?;
-            blocking(move || market::remove(&name)).await
-        }
-        "market_apps" => {
-            let name = opt(args, "market");
-            blocking(move || market::apps(name.as_deref())).await
-        }
-        "market_outdated" => {
-            let name = opt(args, "market");
-            blocking(move || market::outdated(name.as_deref())).await
-        }
-        "market_diff" => {
+        "outdated" => blocking(source::outdated).await,
+        "diff" => {
             let reference = req(args, "app")?;
-            blocking(move || market::diff(&reference)).await
-        }
-        "market_show" => {
-            let reference = req(args, "app")?;
-            blocking(move || market::show(&reference)).await
-        }
-        "market_install" => {
-            let reference = req(args, "app")?;
-            let force = args["force"].as_bool() == Some(true);
-            let result = blocking(move || market::install(&reference, force)).await?;
-            Ok(ops::import(app, result).await)
+            blocking(move || source::diff(&reference)).await
         }
 
         other => Err(format!(

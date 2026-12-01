@@ -7,7 +7,6 @@ mod check;
 pub mod cli;
 mod commands;
 mod db;
-mod market;
 mod miniapp;
 mod ops;
 mod paths;
@@ -15,6 +14,7 @@ mod runtime;
 mod server;
 mod shell;
 mod solo;
+mod source;
 mod updater;
 
 use tauri::RunEvent;
@@ -60,6 +60,7 @@ pub fn run() {
             if !paths::IS_DEV {
                 cli::ensure_link();
             }
+            std::thread::spawn(source::remove_legacy_markets);
             updater::start_checks(&handle);
             let bundles = handle.clone();
             std::thread::spawn(move || bundle::refresh_outdated(&bundles));
@@ -78,9 +79,8 @@ pub fn run() {
             commands::toggle_mini_app,
             commands::import_mini_app_zip,
             commands::inspect_zip,
-            commands::market_open,
-            commands::market_inspect,
-            commands::market_install,
+            commands::source_inspect,
+            commands::source_install,
             commands::export_mini_app,
             commands::send_mini_app_ipc,
             commands::mini_app_logs,

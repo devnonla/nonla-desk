@@ -10,7 +10,7 @@ macOS app that hosts **mini apps**, created and changed with the `nonladesk` CLI
 - Not installed, or `nonladesk status` fails: [references/install.md](references/install.md)
 - Before writing code: [references/develop.md](references/develop.md) (`nonladesk guide`)
 - Icon for every app: [references/icon.md](references/icon.md) (`nonladesk guide icon`)
-- Install an app from someone else (marketplace, zip) or send one as a zip: the **nonla-market** skill
+- Install an app from someone else (git repo, zip), publish one as a repo or send it as a zip: the **nonla-share** skill
 
 ## Commands
 
@@ -33,6 +33,6 @@ macOS app that hosts **mini apps**, created and changed with the `nonladesk` CLI
 - Edit files in place (`nonladesk path`), then `check` and `reload`. New app: write files in a temp folder, `check`, then `create … --enable`.
 - UI is your choice: any library via `import`, or plain React. No built-in UI kit.
 - After a change: `logs <app>` shows `Backend ready` and no errors, then `open <app>`. A backend that crashes disables its app; fix it and `enable`.
-- Apps from other people (zip, marketplace) go through the nonla-market skill, never straight to `import` or `enable`.
+- Apps from other people (git repo, zip) go through the nonla-share skill, never straight to `import` or `enable`.
 - Demo request or no apps yet: make one small no-setup app (a notes pad with `ctx.storage`, or a clock).
 - Finish with one line: which app, what it does.

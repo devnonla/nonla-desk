@@ -1,7 +1,7 @@
 # Nonla Desk — Mini App Development Guide
 
 > Read this before writing mini app code. Mini apps run inside the Nonla Desk desktop app (Tauri). Code is stored on the filesystem (`~/.nonla-desk/apps/`) and evaluated at runtime.
-> Related: `nonladesk guide icon` (drawing the icon). Sharing and installing other people's apps: the nonla-market skill.
+> Related: `nonladesk guide icon` (drawing the icon). Sharing and installing other people's apps: the nonla-share skill.
 
 ---
 
@@ -48,7 +48,8 @@ App **name and id are unique**. `nonladesk create` with a name that already exis
    `nonladesk create "My App" --frontend ./frontend.jsx [--backend ./backend.js] [--panel ./panel.jsx] --icon-file ./icon.svg --category "Dev Tools" --description "..."`.
    Without `--frontend`, a starter component is written for you.
 3. Existing app: edit its files **in place**. `nonladesk path <app>` prints the directory:
-   `frontend/index.jsx`, `backend/index.js`, `panel/index.jsx`, `icon.svg`, `manifest.json`.
+   `frontend/index.jsx`, `backend/index.js`, `panel/index.jsx`, `icon.svg`, `manifest.json`,
+   and optionally `README.md` (what it does, what it needs) and `CHANGELOG.md` (`## 1.1.0` per version), shown in the app's details.
    Or replace one file: `nonladesk write <app> frontend ./file.jsx` (or `-` for stdin).
 4. After any change: `nonladesk check <app>` (transpiles JSX with the runtime's own compiler and checks syntax and `module.exports`).
 5. Apply: `nonladesk reload <app>` re-reads the files, restarts the backend, and refreshes open windows. `nonladesk write` reloads by itself.
@@ -66,7 +67,7 @@ nonladesk enable "Password Generator"
 nonladesk check "Password Generator" && nonladesk reload "Password Generator"
 ```
 
-Every app has a unique **id** (lowercase letters, digits, hyphens; e.g. `color-picker`), made from its name on `create` or set with `--id`. It never changes; the name can. Commands accept the id, the name or the internal folder id. Raise `version` (`nonladesk update <app> --version 1.1.0`) whenever the code changes, so a shared copy is recognised as newer (sharing: the nonla-market skill).
+Every app has a unique **id** (lowercase letters, digits, hyphens; e.g. `color-picker`), made from its name on `create` or set with `--id`. It never changes; the name can. Commands accept the id, the name or the internal folder id. Raise `version` (`nonladesk update <app> --version 1.1.0`) whenever the code changes, so a shared copy is recognised as newer, and add a `CHANGELOG.md` entry if the app has one (sharing: the nonla-share skill).
 
 Every app also needs an icon: draw it as described in `nonladesk guide icon` and pass `--icon-file icon.svg`.
 

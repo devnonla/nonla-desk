@@ -1,6 +1,7 @@
 import { Button, Card, CodeBlock, Input, InputNumber, Switch, Tabs } from 'devnonla-ui'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '@/lib/api'
+import { repoLabel } from '@/lib/repo'
 import { useMiniAppChanges } from '../../hooks/useMiniAppChanges'
 import { AppIcon } from '../desktop/AppIcon'
 import { toast } from '../ui/Toast'
@@ -23,6 +24,10 @@ interface AppDetail {
   frontendCode: string
   backendCode: string
   panelCode: string | null
+  readme: string | null
+  changelog: string | null
+  source: string | null
+  sourceCommit: string | null
   paths: { dir: string; frontend: string; backend: string; panel: string }
 }
 
@@ -70,6 +75,15 @@ function CodeView({
         className="[&_.nonla-codeblock-body]:max-h-none"
       />
     </div>
+  )
+}
+
+/** README.md / CHANGELOG.md: shown as plain text, never rendered as HTML. */
+function DocView({ text }: { text: string }) {
+  return (
+    <pre className="m-0 p-6 whitespace-pre-wrap wrap-break-word font-sans text-sm text-foreground">
+      {text}
+    </pre>
   )
 }
 
@@ -192,7 +206,8 @@ function LogsView({ appId }: { appId: string }) {
 export default function MiniAppViewer({ appId }: { appId: string }) {
   const [app, setApp] = useState<AppDetail | null>(null)
   const [schema, setSchema] = useState<Record<string, ConfigField> | null>(null)
-  const [tab, setTab] = useState('frontend')
+  // null until picked: the README when there is one, else the frontend.
+  const [picked, setTab] = useState<string | null>(null)
   const [toggling, setToggling] = useState(false)
   const [standalone, setStandalone] = useState<string | null>(null)
   const [installing, setInstalling] = useState(false)
@@ -255,7 +270,10 @@ export default function MiniAppViewer({ appId }: { appId: string }) {
     else toast.error(r.error)
   }
 
+  const tab = picked ?? (app.readme ? 'readme' : 'frontend')
   const tabs = [
+    ...(app.readme ? [{ key: 'readme', label: 'README' }] : []),
+    ...(app.changelog ? [{ key: 'changelog', label: 'Changelog' }] : []),
     { key: 'frontend', label: 'Frontend' },
     { key: 'backend', label: 'Backend' },
     ...(app.panelCode ? [{ key: 'panel', label: 'Panel' }] : []),
@@ -277,6 +295,12 @@ export default function MiniAppViewer({ appId }: { appId: string }) {
           <p className="m-0 mt-0.5 truncate text-sm text-muted-foreground">
             {app.description || 'No description'}
           </p>
+          {app.source && (
+            <p className="m-0 mt-0.5 truncate text-xs text-tertiary-foreground">
+              From {repoLabel(app.source)}
+              {app.sourceCommit ? ` @ ${app.sourceCommit.slice(0, 7)}` : ''}
+            </p>
+          )}
         </div>
         {standalone ? (
           <div className="flex shrink-0 items-center gap-2">
@@ -307,7 +331,11 @@ export default function MiniAppViewer({ appId }: { appId: string }) {
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto">
-        {tab === 'frontend' ? (
+        {tab === 'readme' && app.readme ? (
+          <DocView text={app.readme} />
+        ) : tab === 'changelog' && app.changelog ? (
+          <DocView text={app.changelog} />
+        ) : tab === 'frontend' ? (
           <CodeView
             code={app.frontendCode}
             path={app.paths.frontend}

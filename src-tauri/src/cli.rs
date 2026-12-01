@@ -18,9 +18,9 @@ const GUIDE_DEVELOP: &str =
 const GUIDE_ICON: &str =
     include_str!("../../plugins/nonla-desk/skills/nonla-desk/references/icon.md");
 const GUIDE_SHARE: &str =
-    include_str!("../../plugins/nonla-desk/skills/nonla-market/references/share.md");
+    include_str!("../../plugins/nonla-desk/skills/nonla-share/references/share.md");
 const GUIDE_REVIEW: &str =
-    include_str!("../../plugins/nonla-desk/skills/nonla-market/references/review.md");
+    include_str!("../../plugins/nonla-desk/skills/nonla-share/references/review.md");
 
 #[derive(Parser)]
 #[command(
@@ -159,68 +159,45 @@ enum Cmd {
     },
     /// Remove an app's standalone macOS app (the mini app itself stays)
     Uninstall { app: String },
-    /// Import a mini app from a .zip or a directory (it stays disabled; refuses to overwrite an app of the same name)
+    /// Import a mini app: a .zip, a folder, a git repo (user/nonladesk-<name> or a URL; one repo
+    /// is one app), or an installed app to update it from its repo. New apps stay disabled.
     Import {
-        path: PathBuf,
-        /// Overwrite an existing app of the same name
+        /// .zip, folder, user/repo, git URL, or an installed app
+        source: String,
+        /// Only install this commit (from `show`): fails if the repo has moved on since the review
+        #[arg(long)]
+        commit: Option<String>,
+        /// Overwrite an existing app with the same id that came from elsewhere
         #[arg(long)]
         force: bool,
     },
+    /// Fetch a git repo's app without installing it: checks, files, and a folder to review
+    Show {
+        /// user/repo, git URL, or an installed app (its repo's latest version)
+        source: String,
+    },
+    /// Installed apps whose git repo has a newer version
+    Outdated,
+    /// Check an app repo before pushing it: name, layout, manifest, README/CHANGELOG,
+    /// unpinned imports, secrets, and the JSX syntax (if Nonla Desk is running)
+    Validate {
+        /// The repo folder (default: the current folder)
+        dir: Option<PathBuf>,
+    },
+    /// What changed between an installed app and its repo's latest version
+    Diff { app: String },
     /// Export an app as a .zip
     Export {
         app: String,
         #[arg(short, long)]
         out: Option<PathBuf>,
     },
-    /// Install mini apps from marketplaces (git repos with a marketplace.json)
-    #[command(subcommand)]
-    Market(MarketCmd),
     /// App version, JS runtime (Bun/Node) and paths
     Status,
     /// Print a guide: develop (default), icon, share or review
     Guide {
         #[arg(value_parser = ["develop", "icon", "share", "review"])]
         topic: Option<String>,
-    },
-}
-
-#[derive(Subcommand)]
-enum MarketCmd {
-    /// Add a marketplace: user/repo (GitHub), a git URL or a local path
-    Add {
-        source: String,
-        /// Local name (defaults to the name in marketplace.json)
-        #[arg(long)]
-        name: Option<String>,
-    },
-    /// List added marketplaces
-    #[command(alias = "ls")]
-    List,
-    /// Refresh a marketplace's app list (all if omitted). Installed apps do not change.
-    Update { name: Option<String> },
-    /// Refresh, then list the installed apps that have a newer version
-    Outdated { market: Option<String> },
-    /// What changed between an installed app and the marketplace's newer version
-    Diff {
-        /// <id>@<market>
-        app: String,
-    },
-    /// Remove a marketplace (apps installed from it stay)
-    Remove { name: String },
-    /// List the apps of a marketplace (all if omitted), with install and update state
-    Apps { market: Option<String> },
-    /// Show an app of a marketplace and where its files are, to review before installing
-    Show {
-        /// <id>@<market>
-        app: String,
-    },
-    /// Install (or update) an app from a marketplace. It is installed disabled.
-    Install {
-        /// <id>@<market>
-        app: String,
-        /// Overwrite an existing app with the same id that came from elsewhere
-        #[arg(long)]
-        force: bool,
     },
 }
 
@@ -293,170 +270,8 @@ fn absolute(p: &Path) -> String {
         .into_owned()
 }
 
-type Human<'a> = &'a dyn Fn(&Value);
-
-fn run_market(cmd: &MarketCmd, out: &dyn Fn(&Value, Human)) -> Result<i32, String> {
-    let s = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
-    match cmd {
-        MarketCmd::Add { source, name } => {
-            let v = call("market_add", json!({ "source": source, "name": name }))?;
-            out(&v, &|v| {
-                println!(
-                    "Added marketplace \"{}\" with {} app(s). Browse: nonladesk market apps {}",
-                    s(v, "name"),
-                    v["apps"],
-                    s(v, "name")
-                )
-            });
-        }
-        MarketCmd::List => {
-            let v = call("market_list", json!({}))?;
-            out(&v, &|v| match v.as_array().filter(|a| !a.is_empty()) {
-                None => println!("No marketplace. Add one: nonladesk market add <user/repo>"),
-                Some(list) => {
-                    for m in list {
-                        println!(
-                            "{:<24} {:>3} apps  {}",
-                            s(m, "name"),
-                            m["apps"],
-                            s(m, "source")
-                        );
-                    }
-                }
-            });
-        }
-        MarketCmd::Update { name } => {
-            let v = call("market_update", json!({ "name": name }))?;
-            out(&v, &|v| {
-                for m in v.as_array().into_iter().flatten() {
-                    match m["error"].as_str() {
-                        Some(e) => println!("{}: {e}", s(m, "name")),
-                        None if m["changed"].as_bool() == Some(true) => {
-                            println!("{}: updated", s(m, "name"))
-                        }
-                        None => println!("{}: up to date", s(m, "name")),
-                    }
-                }
-            });
-        }
-        MarketCmd::Outdated { market } => {
-            let v = call("market_outdated", json!({ "market": market }))?;
-            out(&v, &|v| {
-                for m in v["refreshed"].as_array().into_iter().flatten() {
-                    if let Some(e) = m["error"].as_str() {
-                        println!("{}: {e}", s(m, "name"));
-                    }
-                }
-                match v["apps"].as_array().filter(|a| !a.is_empty()) {
-                    None => println!("All installed marketplace apps are up to date."),
-                    Some(list) => {
-                        for a in list {
-                            println!(
-                                "{}@{}  {} -> {}",
-                                s(a, "name"),
-                                s(a, "market"),
-                                s(a, "installed"),
-                                s(a, "version")
-                            );
-                        }
-                        println!(
-                            "Review one with `nonladesk market diff <id>@<market>`, then `nonladesk market install <id>@<market>`."
-                        );
-                    }
-                }
-            });
-        }
-        MarketCmd::Diff { app } => {
-            let v = call("market_diff", json!({ "app": app }))?;
-            out(&v, &|v| {
-                println!(
-                    "{}@{}  installed {} -> latest {}\nnew files: {}\n",
-                    s(v, "name"),
-                    s(v, "market"),
-                    s(v, "installed"),
-                    s(v, "latest"),
-                    s(v, "dir")
-                );
-                let d = s(v, "diff");
-                if d.is_empty() {
-                    println!("No changes.");
-                } else {
-                    print!("{d}");
-                }
-            });
-        }
-        MarketCmd::Remove { name } => {
-            let v = call("market_remove", json!({ "name": name }))?;
-            out(&v, &|v| {
-                println!("Removed marketplace \"{}\".", s(v, "name"))
-            });
-        }
-        MarketCmd::Apps { market } => {
-            let v = call("market_apps", json!({ "market": market }))?;
-            out(&v, &|v| {
-                for a in v.as_array().into_iter().flatten() {
-                    let state = match (a["installed"].as_str(), a["update"].as_bool()) {
-                        (Some(i), Some(true)) => format!("installed {i}, update available"),
-                        (Some(i), _) => format!("installed {i}"),
-                        _ => String::new(),
-                    };
-                    println!(
-                        "{}@{}  {}  {}\n    {}",
-                        s(a, "name"),
-                        s(a, "market"),
-                        s(a, "version"),
-                        state,
-                        s(a, "description")
-                    );
-                }
-            });
-        }
-        MarketCmd::Show { app } => {
-            let v = call("market_show", json!({ "app": app }))?;
-            out(&v, &|v| {
-                println!(
-                    "{}@{}  {}  (commit {} of {})",
-                    s(v, "name"),
-                    s(v, "market"),
-                    v["manifest"]["version"].as_str().unwrap_or("?"),
-                    s(v, "commit"),
-                    s(v, "source")
-                );
-                println!("dir: {}", s(v, "dir"));
-                for f in v["files"].as_array().into_iter().flatten() {
-                    println!("  {} ({} bytes)", s(f, "path"), f["bytes"]);
-                }
-                println!(
-                    "Read every file before installing: a backend runs with the user's full rights."
-                );
-            });
-        }
-        MarketCmd::Install { app, force } => {
-            let v = call("market_install", json!({ "app": app, "force": force }))?;
-            out(&v, &|v| {
-                let verb = if v["updated"].as_bool() == Some(true) {
-                    "Updated"
-                } else {
-                    "Installed"
-                };
-                if v["enabled"].as_bool() == Some(true) {
-                    println!(
-                        "{verb} \"{}\" ({}). It is enabled and now runs the new code.",
-                        s(v, "name"),
-                        s(v, "slug")
-                    );
-                } else {
-                    println!(
-                        "{verb} \"{}\" ({}). It is disabled until you run: nonladesk enable {}",
-                        s(v, "name"),
-                        s(v, "slug"),
-                        s(v, "slug")
-                    );
-                }
-            });
-        }
-    }
-    Ok(0)
+fn short_commit(c: &str) -> &str {
+    &c[..c.len().min(7)]
 }
 
 fn execute(cli: &Cli) -> Result<i32, String> {
@@ -715,8 +530,19 @@ fn execute(cli: &Cli) -> Result<i32, String> {
             });
             Ok(0)
         }
-        Cmd::Import { path, force } => {
-            let v = call("import", json!({ "path": absolute(path), "force": force }))?;
+        Cmd::Import {
+            source,
+            commit,
+            force,
+        } => {
+            // A file or folder that exists wins over a repo or app of the same spelling.
+            let local = Path::new(source);
+            let args = if local.exists() {
+                json!({ "path": absolute(local), "force": force })
+            } else {
+                json!({ "source": source, "commit": commit, "force": force })
+            };
+            let v = call("import", args)?;
             out(&v, &|v| {
                 let verb = if v["updated"].as_bool() == Some(true) {
                     "Updated"
@@ -724,9 +550,16 @@ fn execute(cli: &Cli) -> Result<i32, String> {
                     "Imported"
                 };
                 println!(
-                    "{verb} \"{}\" ({}).",
+                    "{verb} \"{}\" ({}){}.",
                     v["name"].as_str().unwrap_or_default(),
-                    v["slug"].as_str().unwrap_or_default()
+                    v["slug"].as_str().unwrap_or_default(),
+                    v["source"]
+                        .as_str()
+                        .map(|s| format!(
+                            " from {s} @ {}",
+                            short_commit(v["commit"].as_str().unwrap_or_default())
+                        ))
+                        .unwrap_or_default()
                 );
                 for f in v["files"].as_array().into_iter().flatten() {
                     println!(
@@ -735,11 +568,14 @@ fn execute(cli: &Cli) -> Result<i32, String> {
                         f["bytes"]
                     );
                 }
-                println!(
-                    "It is disabled. Read its code (`nonladesk path {id}`), run `nonladesk check {id}`, \
-                     then `nonladesk enable {id}`.",
-                    id = v["slug"].as_str().unwrap_or_default()
-                );
+                let id = v["slug"].as_str().unwrap_or_default();
+                if v["enabled"].as_bool() == Some(true) {
+                    println!("It is enabled and now runs the new code.");
+                } else {
+                    println!(
+                        "It is disabled. Run `nonladesk check {id}`, then `nonladesk enable {id}`."
+                    );
+                }
             });
             Ok(0)
         }
@@ -760,7 +596,187 @@ fn execute(cli: &Cli) -> Result<i32, String> {
             });
             Ok(0)
         }
-        Cmd::Market(m) => run_market(m, &out),
+        Cmd::Show { source } => {
+            let v = call("show", json!({ "source": source }))?;
+            out(&v, &|v| {
+                let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+                println!("{} ({}) v{}", s("name"), s("id"), s("version"));
+                println!("Source:  {} @ {}", s("source"), short_commit(&s("commit")));
+                if !s("description").is_empty() {
+                    println!("         {}", s("description"));
+                }
+                if let Some(e) = v["existing"].as_object() {
+                    let same = e.get("sameSource").and_then(Value::as_bool) == Some(true);
+                    println!(
+                        "Installed: v{}{}",
+                        e.get("version").and_then(Value::as_str).unwrap_or(""),
+                        if same {
+                            ", from this repo (import updates it)"
+                        } else {
+                            ", from elsewhere (import refuses without --force)"
+                        }
+                    );
+                }
+                println!("Checks:");
+                for c in v["checks"].as_array().into_iter().flatten() {
+                    let mark = if c["ok"].as_bool() == Some(true) {
+                        "ok  "
+                    } else {
+                        "note"
+                    };
+                    println!("  {mark} {}", c["text"].as_str().unwrap_or_default());
+                }
+                println!("Files (read every one before installing):");
+                for f in v["files"].as_array().into_iter().flatten() {
+                    println!(
+                        "  {} ({} bytes)",
+                        f["path"].as_str().unwrap_or_default(),
+                        f["bytes"]
+                    );
+                }
+                println!("dir: {}", s("dir"));
+                if let Some(c) = v["changes"].as_str() {
+                    println!("\nWhat's new (CHANGELOG.md):\n{c}");
+                }
+                println!(
+                    "\nAfter the review: nonladesk import {} --commit {}",
+                    s("source"),
+                    short_commit(&s("commit"))
+                );
+            });
+            Ok(0)
+        }
+        Cmd::Validate { dir } => {
+            let dir = dir.clone().unwrap_or_else(|| PathBuf::from("."));
+            let mut v = crate::source::lint(&dir);
+            // The same transpiler as the app, so it needs the app; skipped without it.
+            let mut files = Map::new();
+            for f in v["code"].as_array().into_iter().flatten() {
+                let text = f["text"].as_str().unwrap_or_default();
+                if !text.trim().is_empty() {
+                    let kind = f["path"].as_str().unwrap_or_default().split('/').next();
+                    files.insert(kind.unwrap_or_default().into(), text.into());
+                }
+            }
+            v["syntax"] = if files.is_empty() {
+                Value::Null
+            } else {
+                call("check", Value::Object(files)).unwrap_or_else(|e| json!({ "skipped": e }))
+            };
+            if let Some(o) = v.as_object_mut() {
+                o.remove("code");
+            }
+            let syntax_ok = v["syntax"]["ok"].as_bool() != Some(false);
+            let ok = v["errors"].as_array().is_none_or(Vec::is_empty) && syntax_ok;
+            v["ok"] = ok.into();
+            out(&v, &|v| {
+                let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+                println!(
+                    "{} ({}) v{}  {}",
+                    s("name"),
+                    s("id"),
+                    s("version"),
+                    v["origin"]
+                        .as_str()
+                        .map(crate::source::short)
+                        .unwrap_or_default()
+                );
+                for e in v["errors"].as_array().into_iter().flatten() {
+                    println!("  ✗ {}", e.as_str().unwrap_or_default());
+                }
+                for w in v["warnings"].as_array().into_iter().flatten() {
+                    println!("  ! {}", w.as_str().unwrap_or_default());
+                }
+                match v["syntax"].get("skipped").and_then(Value::as_str) {
+                    Some(why) => println!("  - Syntax not checked ({why})"),
+                    None if v["syntax"].is_object() => {
+                        for f in v["syntax"]["files"].as_array().into_iter().flatten() {
+                            let ok = f["ok"].as_bool() == Some(true);
+                            println!(
+                                "  {} {} syntax",
+                                if ok { "✓" } else { "✗" },
+                                f["file"].as_str().unwrap_or_default()
+                            );
+                            for e in f["errors"].as_array().into_iter().flatten() {
+                                println!("      - {}", e.as_str().unwrap_or_default());
+                            }
+                        }
+                    }
+                    None => {}
+                }
+                println!(
+                    "{}",
+                    if v["ok"].as_bool() == Some(true) {
+                        "Ready to push."
+                    } else {
+                        "Fix the ✗ items before pushing."
+                    }
+                );
+            });
+            Ok(if ok { 0 } else { 2 })
+        }
+        Cmd::Outdated => {
+            let v = call("outdated", json!({}))?;
+            out(&v, &|v| {
+                let apps = v["apps"].as_array().cloned().unwrap_or_default();
+                if apps.is_empty() {
+                    println!("All apps installed from git are up to date.");
+                }
+                for a in &apps {
+                    println!(
+                        "{}  {} → {}  ({})",
+                        a["id"].as_str().unwrap_or_default(),
+                        a["installed"].as_str().unwrap_or_default(),
+                        a["latest"].as_str().unwrap_or_default(),
+                        a["source"].as_str().unwrap_or_default()
+                    );
+                }
+                for e in v["errors"].as_array().into_iter().flatten() {
+                    eprintln!(
+                        "{}: cannot check: {}",
+                        e["id"].as_str().unwrap_or_default(),
+                        e["error"].as_str().unwrap_or_default()
+                    );
+                }
+                if !apps.is_empty() {
+                    println!(
+                        "Review one with `nonladesk diff <id>`, then `nonladesk import <id> --commit <commit>`."
+                    );
+                }
+            });
+            Ok(0)
+        }
+        Cmd::Diff { app } => {
+            let v = call("diff", json!({ "app": app }))?;
+            out(&v, &|v| {
+                let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+                println!(
+                    "{} ({}): installed v{}, latest v{} @ {} ({})",
+                    s("name"),
+                    s("id"),
+                    s("installed"),
+                    s("latest"),
+                    short_commit(&s("commit")),
+                    s("source")
+                );
+                println!("New files: {}", s("dir"));
+                if !s("changes").is_empty() {
+                    println!("\nWhat's new (CHANGELOG.md):\n{}", s("changes"));
+                }
+                let diff = s("diff");
+                if diff.is_empty() {
+                    println!("\nNo changes in the code.");
+                } else {
+                    println!("\n{diff}");
+                }
+                println!(
+                    "After the review: nonladesk import {} --commit {}",
+                    s("id"),
+                    short_commit(&s("commit"))
+                );
+            });
+            Ok(0)
+        }
         Cmd::Status => {
             let v = call("status", json!({}))?;
             out(&v, &|v| {

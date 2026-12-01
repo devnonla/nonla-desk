@@ -96,22 +96,20 @@ pub fn inspect_zip(data: Vec<u8>) -> Result<Value, String> {
     miniapp::bundle_from_zip(&data)?.inspect()
 }
 
-/// Add (or refresh) the marketplace at `source` and list its apps.
+/// Check the app in a git repo (`user/repo` or a URL) before installing it.
 #[tauri::command]
-pub async fn market_open(source: String) -> Result<Value, String> {
-    blocking(move || crate::market::open(&source)).await
+pub async fn source_inspect(source: String) -> Result<Value, String> {
+    blocking(move || crate::source::inspect(&source, false)).await
 }
 
-/// Check one marketplace app (`<id>@<market>`) before installing it.
+/// Install or update the app in a git repo at the reviewed `commit`. New apps land disabled.
 #[tauri::command]
-pub async fn market_inspect(reference: String) -> Result<Value, String> {
-    blocking(move || crate::market::inspect(&reference)).await
-}
-
-/// Install or update one marketplace app. New apps land disabled.
-#[tauri::command]
-pub async fn market_install(app: AppHandle, reference: String) -> Result<Value, String> {
-    let result = blocking(move || crate::market::install(&reference, false)).await?;
+pub async fn source_install(
+    app: AppHandle,
+    source: String,
+    commit: String,
+) -> Result<Value, String> {
+    let result = blocking(move || crate::source::install(&source, Some(&commit), false)).await?;
     Ok(ops::import(&app, result).await)
 }
 

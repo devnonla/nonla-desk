@@ -152,6 +152,9 @@ Mini apps are built through this CLI, by your agent: it creates and edits the fi
 | `nonladesk logs <app>` | Backend output and crashes |
 | `nonladesk open [app]` | Show Nonla Desk, or one app |
 | `nonladesk install <app>` · `uninstall <app>` | Native Mac app for a mini app |
+| `nonladesk show <user/nonladesk-app>` · `import …` | Review, then install an app from a git repo (one repo is one app, named `nonladesk-*`) |
+| `nonladesk outdated` · `diff <app>` · `import <app>` | Find, review and install updates of apps from git |
+| `nonladesk validate [folder]` | Check your app repo before pushing it (name, files, README/CHANGELOG, imports, secrets, syntax) |
 | `nonladesk import <zip>` · `export <app>` | Share an app as a `.zip` |
 | `nonladesk status` · `guide` | Version, runtime and paths · the development guide |
 

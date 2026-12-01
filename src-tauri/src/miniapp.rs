@@ -25,9 +25,11 @@ pub struct MiniApp {
     pub id: String,
     /// Unique, stable, human id: `color-picker`. Never changes after creation.
     pub slug: String,
-    /// Marketplace it was installed from (`market install`); none for apps made
-    /// here or imported from a zip. Otherwise it is an app like any other.
-    pub market: Option<String>,
+    /// Git repo it was installed from (`source.rs`); none for apps made here or
+    /// imported from a zip or folder. Otherwise it is an app like any other.
+    pub source: Option<String>,
+    /// Commit of `source` that was installed.
+    pub source_commit: Option<String>,
     pub name: String,
     pub description: String,
     pub icon: String,
@@ -45,7 +47,8 @@ impl MiniApp {
         Ok(Self {
             id: r.get("id")?,
             slug: r.get("slug")?,
-            market: r.get("market")?,
+            source: r.get("source")?,
+            source_commit: r.get("source_commit")?,
             name: r.get("name")?,
             description: r.get("description")?,
             icon: r.get("icon")?,
@@ -230,12 +233,13 @@ pub fn find_by_slug(slug: &str) -> Result<Option<MiniApp>, String> {
     })
 }
 
-/// Record which marketplace an app came from (`None` clears it).
-pub fn set_market(id: &str, market: Option<&str>) -> Result<(), String> {
+/// Record the git repo and commit an app came from (`None` makes it local).
+pub fn set_source(id: &str, source: Option<(&str, &str)>) -> Result<(), String> {
+    let (url, commit) = source.unzip();
     db::with(|c| {
         c.execute(
-            "UPDATE mini_apps SET market = ?1 WHERE id = ?2",
-            rusqlite::params![market, id],
+            "UPDATE mini_apps SET source = ?1, source_commit = ?2 WHERE id = ?3",
+            rusqlite::params![url, commit, id],
         )
     })
     .map(|_| ())
@@ -798,6 +802,9 @@ pub struct Bundle {
     backend: String,
     panel: String,
     icon_svg: String,
+    /// `README.md` and `CHANGELOG.md`: optional, shown to people, never run.
+    readme: String,
+    changelog: String,
 }
 
 impl Bundle {
@@ -837,10 +844,20 @@ impl Bundle {
             ("frontend", &self.frontend),
             ("backend", &self.backend),
             ("panel", &self.panel),
+            ("README.md", &self.readme),
+            ("CHANGELOG.md", &self.changelog),
         ] {
             if text.len() as u64 > MAX_FILE_BYTES {
-                return Err(format!("{label} code is larger than 2 MB"));
+                return Err(format!("{label} is larger than 2 MB"));
             }
+        }
+        let total: usize = self.files().iter().map(|(_, n)| n).sum();
+        if total > MAX_ZIP_BYTES {
+            return Err(format!(
+                "The app's files add up to {} MB (limit {} MB)",
+                total / 1024 / 1024,
+                MAX_ZIP_BYTES / 1024 / 1024
+            ));
         }
         if !self.icon_svg.trim().is_empty() {
             validate_svg_icon(&self.icon_svg).map_err(|e| format!("icon.svg: {e}"))?;
@@ -867,10 +884,64 @@ impl Bundle {
             ("backend/index.js", self.backend.len()),
             ("panel/index.jsx", self.panel.len()),
             ("icon.svg", self.icon_svg.len()),
+            ("README.md", self.readme.len()),
+            ("CHANGELOG.md", self.changelog.len()),
         ]
         .into_iter()
         .filter(|(_, n)| *n > 0)
         .collect()
+    }
+
+    pub fn version(&self) -> &str {
+        self.manifest
+            .get("version")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+    }
+
+    pub fn changelog(&self) -> &str {
+        &self.changelog
+    }
+
+    pub fn readme(&self) -> &str {
+        &self.readme
+    }
+
+    pub fn manifest(&self) -> &Value {
+        &self.manifest
+    }
+
+    /// The code files with their path in the layout (empty ones included).
+    pub fn code(&self) -> [(&'static str, &str); 3] {
+        [
+            ("frontend/index.jsx", &self.frontend),
+            ("backend/index.js", &self.backend),
+            ("panel/index.jsx", &self.panel),
+        ]
+    }
+
+    /// Write the bundle's files into `dir` in the shared layout (to diff against).
+    pub fn write_to(&self, dir: &Path) -> Result<(), String> {
+        let manifest = serde_json::to_string_pretty(&self.manifest).unwrap_or_default();
+        for (rel, text) in [
+            ("manifest.json", manifest.as_str()),
+            ("frontend/index.jsx", self.frontend.as_str()),
+            ("backend/index.js", self.backend.as_str()),
+            ("panel/index.jsx", self.panel.as_str()),
+            ("icon.svg", self.icon_svg.as_str()),
+            ("README.md", self.readme.as_str()),
+            ("CHANGELOG.md", self.changelog.as_str()),
+        ] {
+            if text.trim().is_empty() {
+                continue;
+            }
+            let path = dir.join(rel);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        Ok(())
     }
 
     pub fn name(&self) -> Result<String, String> {
@@ -936,6 +1007,11 @@ impl Bundle {
         }
 
         let existing = find_by_slug(&id)?;
+        // What is new compared with the installed copy, from CHANGELOG.md.
+        let changes = existing
+            .as_ref()
+            .map(|a| changes_since(&self.changelog, &a.version))
+            .filter(|c| !c.is_empty());
         Ok(json!({
             "id": id,
             "name": self.name()?,
@@ -944,7 +1020,13 @@ impl Bundle {
             "category": text("category"),
             "files": self.files().iter().map(|(p, n)| json!({ "path": p, "bytes": n })).collect::<Vec<_>>(),
             "checks": checks,
-            "existing": existing.map(|a| json!({ "name": a.name, "version": a.version, "market": a.market })),
+            "readme": Some(&self.readme).filter(|r| !r.trim().is_empty()),
+            "changes": changes,
+            "existing": existing.map(|a| json!({
+                "name": a.name,
+                "version": a.version,
+                "source": a.source,
+            })),
         }))
     }
 }
@@ -959,7 +1041,7 @@ pub const MAX_ZIP_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
 /// Entries a mini app zip may hold: the shared layout, plus the pre-0.6 flat names.
-const ZIP_FILES: [&str; 9] = [
+const ZIP_FILES: [&str; 10] = [
     "manifest.json",
     "frontend/index.jsx",
     "backend/index.js",
@@ -969,6 +1051,7 @@ const ZIP_FILES: [&str; 9] = [
     "backend.js",
     "panel.js",
     "README.md",
+    "CHANGELOG.md",
 ];
 
 pub fn bundle_from_zip(bytes: &[u8]) -> Result<Bundle, String> {
@@ -1015,7 +1098,7 @@ pub fn bundle_from_zip(bytes: &[u8]) -> Result<Bundle, String> {
     if !unexpected.is_empty() {
         return Err(format!(
             "Unexpected file(s) in the zip: {}. A mini app zip holds only: manifest.json, \
-             frontend/index.jsx, backend/index.js, panel/index.jsx, icon.svg",
+             frontend/index.jsx, backend/index.js, panel/index.jsx, icon.svg, README.md, CHANGELOG.md",
             unexpected.join(", ")
         ));
     }
@@ -1045,6 +1128,8 @@ pub fn bundle_from_zip(bytes: &[u8]) -> Result<Bundle, String> {
         backend: read(&["backend/index.js", "backend.js"])?,
         panel: read(&["panel/index.jsx", "panel.js"])?,
         icon_svg: read(&["icon.svg"])?,
+        readme: read(&["README.md"])?,
+        changelog: read(&["CHANGELOG.md"])?,
     })
 }
 
@@ -1092,6 +1177,8 @@ pub fn bundle_from_dir(dir: &Path) -> Result<Bundle, String> {
         backend: read("backend/index.js", "backend.js")?,
         panel: read("panel/index.jsx", "panel.js")?,
         icon_svg: read_app_file(dir, "icon.svg")?,
+        readme: read_app_file(dir, "README.md")?,
+        changelog: read_app_file(dir, "CHANGELOG.md")?,
     })
 }
 
@@ -1107,6 +1194,10 @@ pub fn import_bundle(b: Bundle, force: bool) -> Result<ImportResult, String> {
     };
     let name = s("name").ok_or("Invalid manifest: missing name")?;
     let files = b.files();
+    let docs = [
+        (DOC_README, b.readme.clone()),
+        (DOC_CHANGELOG, b.changelog.clone()),
+    ];
     let schema = m.get("config").filter(|v| v.is_object()).cloned();
 
     let slug = b.slug()?;
@@ -1162,12 +1253,73 @@ pub fn import_bundle(b: Bundle, force: bool) -> Result<ImportResult, String> {
         save_config_schema(&result.app.id, &schema)?;
         write_manifest(&result.app)?;
     }
+    for (name, text) in docs {
+        write_doc(&result.app.id, name, &text)?;
+    }
     Ok(result)
 }
 
-/// The files of an app in the shared layout, used by the zip export and by
-/// marketplaces: manifest.json, frontend/index.jsx, backend/index.js,
-/// panel/index.jsx, icon.svg (empty ones left out).
+pub const DOC_README: &str = "README.md";
+pub const DOC_CHANGELOG: &str = "CHANGELOG.md";
+
+/// `README.md` or `CHANGELOG.md` of an installed app ("" when it has none).
+pub fn read_doc(id: &str, name: &str) -> String {
+    fs::read_to_string(paths::app_dir(id).join(name)).unwrap_or_default()
+}
+
+/// Write a doc file; an empty one is removed, so an update drops a deleted README.
+fn write_doc(id: &str, name: &str, text: &str) -> Result<(), String> {
+    let path = paths::app_dir(id).join(name);
+    if text.trim().is_empty() {
+        match fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    } else {
+        fs::write(&path, text).map_err(|e| format!("write {}: {e}", path.display()))
+    }
+}
+
+/// Is version `a` newer than `b`? Compares the numbers of `1.2.3`.
+pub fn version_newer(a: &str, b: &str) -> bool {
+    let nums = |v: &str| -> Vec<u64> {
+        v.trim_start_matches('v')
+            .split(['-', '+'])
+            .next()
+            .unwrap_or("")
+            .split('.')
+            .map(|p| p.parse().unwrap_or(0))
+            .collect()
+    };
+    !a.is_empty() && nums(a) > nums(b)
+}
+
+/// The sections of a changelog for versions newer than `installed`: every
+/// `## <version> …` heading (`## [1.2.0] - 2026-01-02`, `## v1.2.0`) and its body.
+/// Sections without a version (`## Unreleased`) are left out.
+pub fn changes_since(changelog: &str, installed: &str) -> String {
+    let mut out = Vec::new();
+    let mut keep = false;
+    for line in changelog.lines() {
+        if let Some(head) = line.strip_prefix("## ") {
+            let version = head
+                .split(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '(' | ')'))
+                .map(|w| w.trim_start_matches('v'))
+                .find(|w| is_semver(w));
+            keep = version.is_some_and(|v| version_newer(v, installed));
+        } else if line.starts_with("# ") {
+            keep = false;
+        }
+        if keep {
+            out.push(line);
+        }
+    }
+    out.join("\n").trim().to_string()
+}
+
+/// The files of an app in the shared layout, used by the zip export:
+/// manifest.json, frontend/index.jsx, backend/index.js, panel/index.jsx,
+/// icon.svg, README.md, CHANGELOG.md (empty ones left out).
 pub fn bundle_files(id: &str) -> Result<Vec<(&'static str, String)>, String> {
     let app = require(id)?;
     let code = read_code(id);
@@ -1180,6 +1332,8 @@ pub fn bundle_files(id: &str) -> Result<Vec<(&'static str, String)>, String> {
         ("backend/index.js", code.backend_code),
         ("panel/index.jsx", code.panel_code.unwrap_or_default()),
         ("icon.svg", read_icon_svg(id).unwrap_or_default()),
+        (DOC_README, read_doc(id, DOC_README)),
+        (DOC_CHANGELOG, read_doc(id, DOC_CHANGELOG)),
     ];
     Ok(files
         .into_iter()
@@ -1225,6 +1379,9 @@ pub fn detail(app: &MiniApp) -> Value {
         .map(Value::String)
         .unwrap_or(Value::Null);
     v["paths"] = serde_json::to_value(code_paths(&app.id)).unwrap_or(Value::Null);
+    let doc = |name| Some(read_doc(&app.id, name)).filter(|t| !t.trim().is_empty());
+    v["readme"] = doc(DOC_README).into();
+    v["changelog"] = doc(DOC_CHANGELOG).into();
     v
 }
 
@@ -1308,6 +1465,32 @@ mod zip_tests {
         ]))
         .unwrap();
         assert_eq!(both.frontend, "new");
+    }
+
+    #[test]
+    fn changelog_sections_newer_than_installed() {
+        let log = "# Changelog\n\n## Unreleased\n- wip\n\n## [1.2.0] - 2026-11-02\n- b\n\n## v1.1.0\n- a\n\n## 1.0.0\n- first\n";
+        assert_eq!(
+            changes_since(log, "1.0.0"),
+            "## [1.2.0] - 2026-11-02\n- b\n\n## v1.1.0\n- a"
+        );
+        assert_eq!(changes_since(log, "1.2.0"), "");
+        assert!(version_newer("1.10.0", "1.9.0"));
+        assert!(!version_newer("1.0.0", "1.0.0"));
+        assert!(!version_newer("", "1.0.0"));
+    }
+
+    #[test]
+    fn zip_takes_readme_and_changelog() {
+        let b = bundle_from_zip(&zip_of(&[
+            ("manifest.json", M),
+            ("frontend/index.jsx", "x"),
+            ("README.md", "# A"),
+            ("CHANGELOG.md", "## 1.0.0"),
+        ]))
+        .unwrap();
+        assert_eq!(b.files().len(), 4);
+        assert!(bundle_from_zip(&zip_of(&[("manifest.json", M), ("LICENSE", "x")])).is_err());
     }
 
     #[test]

@@ -34,23 +34,20 @@ export interface ImportPreview {
   files: { path: string; bytes: number }[]
   /** `ok: false` is something to know before installing (background process, network, …). */
   checks: { ok: boolean; text: string }[]
-  /** An installed app with the same id. */
-  existing: { name: string; version: string; market: string | null } | null
-  /** Set for a marketplace app. */
-  market?: string
+  /** The package's README.md, if it has one. */
+  readme: string | null
+  /** CHANGELOG.md entries newer than the installed version. */
+  changes: string | null
+  /** An installed app with the same id. `sameSource`: it came from this repo, so this updates it. */
+  existing: {
+    name: string
+    version: string
+    source: string | null
+    sameSource?: boolean
+  } | null
+  /** Set for a git repo: its URL and the commit that was checked. */
+  source?: string
   commit?: string
-}
-
-/** An app listed by a marketplace (`market::apps`). */
-export interface MarketListing {
-  name: string
-  market: string
-  version: string
-  description: string | null
-  category: string | null
-  installed: string | null
-  title: string | null
-  update: boolean
 }
 
 export interface CheckRequest {
@@ -180,20 +177,18 @@ export const api = {
         data: Array.from(new Uint8Array(buffer)),
       }),
     })),
-  /** Add (or refresh) a marketplace: `user/repo`, a git URL or a path. Lists its apps. */
-  marketOpen: (source: string) =>
-    attempt(() =>
-      invoke<{ name: string; source: string; apps: MarketListing[] }>('market_open', { source }),
-    ),
-  /** Check one marketplace app (`<id>@<market>`) before installing it. */
-  marketInspect: (reference: string) =>
+  /** Fetch the app in a git repo (`user/repo` or a URL) and check it, without installing. */
+  sourceInspect: (source: string) =>
     attempt(async () => ({
-      preview: await invoke<ImportPreview>('market_inspect', { reference }),
+      preview: await invoke<ImportPreview>('source_inspect', { source }),
     })),
-  /** Install or update one marketplace app. New apps land disabled. */
-  marketInstall: (reference: string) =>
+  /** Install or update the app in a git repo, at the reviewed commit. New apps land disabled. */
+  sourceInstall: (source: string, commit: string) =>
     attempt(() =>
-      invoke<{ id: string; name: string; updated: boolean }>('market_install', { reference }),
+      invoke<{ id: string; name: string; updated: boolean }>('source_install', {
+        source,
+        commit,
+      }),
     ),
   /** Shows a save dialog. `path` is null when the user cancels. */
   exportMiniApp: (id: string) =>

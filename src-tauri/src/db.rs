@@ -64,7 +64,8 @@ pub fn init() -> anyhow::Result<()> {
 }
 
 /// `slug` is the app\'s unique, human id (like a plugin name). Added after the
-/// first release, so older databases get the column and a slug per app.
+/// first release, so older databases get the column and a slug per app. Also
+/// adds the `source` columns and drops 0.6's `market`.
 fn ensure_slugs(conn: &Connection) -> rusqlite::Result<()> {
     let has: bool = conn
         .prepare("PRAGMA table_info(mini_apps)")?
@@ -73,13 +74,19 @@ fn ensure_slugs(conn: &Connection) -> rusqlite::Result<()> {
     if !has {
         conn.execute("ALTER TABLE mini_apps ADD COLUMN slug TEXT", [])?;
     }
-    // Marketplace an app was installed from (`market.rs`); NULL for local apps.
-    let has_market = conn
+    // Git repo and commit an app was installed from (`source.rs`); NULL for local apps.
+    let columns: Vec<String> = conn
         .prepare("PRAGMA table_info(mini_apps)")?
         .query_map([], |r| r.get::<_, String>(1))?
-        .any(|n| n.is_ok_and(|n| n == "market"));
-    if !has_market {
-        conn.execute("ALTER TABLE mini_apps ADD COLUMN market TEXT", [])?;
+        .collect::<Result<_, _>>()?;
+    for col in ["source", "source_commit"] {
+        if !columns.iter().any(|c| c == col) {
+            conn.execute(&format!("ALTER TABLE mini_apps ADD COLUMN {col} TEXT"), [])?;
+        }
+    }
+    // 0.6 marketplaces are gone: their apps become local apps.
+    if columns.iter().any(|c| c == "market") {
+        conn.execute("ALTER TABLE mini_apps DROP COLUMN market", [])?;
     }
     let todo: Vec<(String, String)> = conn
         .prepare("SELECT id, name FROM mini_apps WHERE slug IS NULL ORDER BY created_at")?
