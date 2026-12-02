@@ -10,6 +10,7 @@ macOS app that hosts **mini apps**, created and changed with the `nonladesk` CLI
 - Not installed, or `nonladesk status` fails: [references/install.md](references/install.md)
 - Before writing code: [references/develop.md](references/develop.md) (`nonladesk guide`)
 - Icon for every app: [references/icon.md](references/icon.md) (`nonladesk guide icon`)
+- Desktop wallpapers, images or canvas scenes: [references/wallpaper.md](references/wallpaper.md) (`nonladesk guide wallpaper`)
 - Install an app from someone else (git repo, zip), publish one as a repo or send it as a zip: the **nonla-share** skill
 
 ## Commands
@@ -26,6 +27,7 @@ macOS app that hosts **mini apps**, created and changed with the `nonladesk` CLI
 | Logs, show the user | `logs <app> [-n 200]`, `open <app>` |
 | Own Dock icon | `install <app> [--open]`, `uninstall <app>` |
 | Remove | `delete <app> --yes` (ask first) |
+| Desktop wallpapers (type scene or image) | `wallpaper` (list), `wallpaper add lake.js\|photo.jpg [--use]`, `use <id>\|default [--panel]`, `remove <id>`; scenes only: `code <id>`, `edit-code <id> f.js` (full) or `edit-code <id> --old … --new …` (replace) |
 
 ## How to work
 

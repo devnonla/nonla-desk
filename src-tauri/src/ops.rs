@@ -48,6 +48,12 @@ pub fn broadcast(app: &AppHandle, ev: ChangeEvent) {
     let _ = app.emit("miniapp:changed", ev);
 }
 
+/// The wallpapers or the one in use changed (`id`: the one that was added, edited or removed).
+/// The desktop redraws, the Wallpapers window refreshes.
+pub fn wallpaper_changed(app: &AppHandle, id: Option<&str>) {
+    let _ = app.emit("wallpaper:changed", serde_json::json!({ "id": id }));
+}
+
 /// Start the backend without blocking the caller (dependency installs can be slow).
 fn spawn_start(app: &AppHandle, rec: MiniApp) {
     let app = app.clone();

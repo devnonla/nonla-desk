@@ -12,7 +12,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
 use crate::miniapp::{self, CreateInput, FileKind, UpdateInput};
-use crate::{backend, bundle, check, ops, paths, runtime, shell, source};
+use crate::{backend, bundle, check, ops, paths, runtime, shell, source, wallpaper};
 
 #[derive(Deserialize)]
 struct Request {
@@ -355,6 +355,57 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             let bytes = miniapp::export_zip(&rec.id)?;
             std::fs::write(&out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;
             Ok(json!({ "id": rec.id, "name": rec.name, "path": out }))
+        }
+
+        "wallpaper" => {
+            let id = opt(args, "id");
+            let result = match opt(args, "action").as_deref() {
+                Some("add") => {
+                    let content = match opt(args, "scene") {
+                        Some(code) => wallpaper::Content::Scene(code),
+                        None => {
+                            use base64::Engine;
+                            wallpaper::Content::Image(
+                                base64::engine::general_purpose::STANDARD
+                                    .decode(req(args, "image")?)
+                                    .map_err(|e| format!("bad image data: {e}"))?,
+                            )
+                        }
+                    };
+                    let item = wallpaper::add(id.as_deref(), &req(args, "name")?, content)?;
+                    let added = item["id"].as_str().unwrap_or_default().to_string();
+                    let result = if args["use"].as_bool() == Some(true) {
+                        wallpaper::activate(&added, false)?
+                    } else {
+                        item
+                    };
+                    ops::wallpaper_changed(app, Some(&added));
+                    return Ok(result);
+                }
+                Some("code") => {
+                    let id = req(args, "id")?;
+                    return Ok(json!({ "id": id, "code": wallpaper::code(&id)? }));
+                }
+                Some("edit-code") => {
+                    let id = req(args, "id")?;
+                    match opt(args, "old") {
+                        Some(old) => wallpaper::replace_code(
+                            &id,
+                            &old,
+                            &opt(args, "new").unwrap_or_default(),
+                            args["all"].as_bool() == Some(true),
+                        )?,
+                        None => wallpaper::edit_code(&id, &req(args, "code")?)?,
+                    }
+                }
+                Some("use") => {
+                    wallpaper::activate(&req(args, "id")?, args["panel"].as_bool() == Some(true))?
+                }
+                Some("remove") => wallpaper::remove(&req(args, "id")?)?,
+                _ => return wallpaper::list(),
+            };
+            ops::wallpaper_changed(app, id.as_deref());
+            Ok(result)
         }
 
         "show" => {

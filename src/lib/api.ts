@@ -16,6 +16,34 @@ export interface MiniAppChangeEvent {
   metadataChanged?: boolean
 }
 
+/** A wallpaper to draw (`wallpaper.rs`); null is the built-in artwork. */
+export type Wallpaper =
+  | { id: string; type: 'image'; src: string }
+  | { id: string; type: 'scene'; code: string }
+  | null
+
+/** One row of the `wallpapers` table. */
+export interface WallpaperItem {
+  id: string
+  type: 'image' | 'scene'
+  bytes: number
+  updatedAt: string
+  /** In use on the desktop. */
+  active: boolean
+  /** In use in the menu bar panel (its own choice, or the desktop's when it follows it). */
+  panel: boolean
+  /** An image's file (`~/.nonla-desk/wallpapers/<id>.<format>`); scenes are in the database. */
+  path?: string
+}
+
+export interface WallpaperList {
+  /** The desktop's; null: the built-in artwork. */
+  active: string | null
+  /** The menu bar panel's own choice: an id, `default`, or null (the same as the desktop). */
+  panel: string | null
+  items: WallpaperItem[]
+}
+
 export interface MiniAppLogEvent {
   appId: string
   appName: string
@@ -291,6 +319,19 @@ export const api = {
   hideTray: () => invoke<void>('hide_tray'),
   onTrayVisibilityChange: (callback: (visible: boolean) => void) =>
     on<boolean>('tray-visibility-change', callback),
+  /** The one in use without `id`: the desktop's, or the menu bar panel's with `panel`. */
+  getWallpaper: (id?: string, panel = false) =>
+    invoke<Wallpaper>('get_wallpaper', { id: id ?? null, panel }),
+  listWallpapers: () => invoke<WallpaperList>('list_wallpapers'),
+  /** `default` is the built-in artwork; for the panel, `desktop` follows the desktop. */
+  activateWallpaper: (id: string, panel = false) =>
+    invoke<WallpaperList>('use_wallpaper', { id, panel }),
+  removeWallpaper: (id: string) => invoke<WallpaperList>('remove_wallpaper', { id }),
+  /** Picks a file; null when cancelled. */
+  addWallpaper: () => invoke<WallpaperItem | null>('add_wallpaper'),
+  /** Added, edited, removed or another one in use (`id`: the one that changed, if known). */
+  onWallpaperChanged: (callback: (e: { id: string | null }) => void) =>
+    on<{ id: string | null }>('wallpaper:changed', callback),
 }
 
 /** Rust expects strings: `null` panel code means "clear". */

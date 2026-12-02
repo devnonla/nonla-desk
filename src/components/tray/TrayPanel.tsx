@@ -1,6 +1,6 @@
+import { OverlayScroll } from 'devnonla-ui'
 import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import desktopBackground from '@/assets/desktop-bg.jpg'
 import { ChevronLeft } from '@/components/ui/icons'
 import { api } from '@/lib/api'
 import { useMiniAppChanges } from '../../hooks/useMiniAppChanges'
@@ -8,6 +8,7 @@ import { buildFrontendContext, evaluateComponent, loadModulesFor } from '../../l
 import { AppIcon } from '../desktop/AppIcon'
 import { DesktopClock } from '../desktop/DesktopClock'
 import { iconButtonClass, labelClass, plateClass } from '../desktop/DesktopIcon'
+import { Wallpaper } from '../desktop/Wallpaper'
 
 // ─── Mini App Panel Renderer ─────────────────────────────────────────────────
 
@@ -75,6 +76,8 @@ export default function TrayPanel() {
   const [miniAppPanels, setMiniAppPanels] = useState<MiniAppPanelInfo[]>([])
   // Inside a native app's own menu bar icon: its panel only. undefined = not known yet.
   const [soloId, setSoloId] = useState<string | null | undefined>(undefined)
+  // The panel window is hidden most of the time: a wallpaper scene draws only while it shows.
+  const [visible, setVisible] = useState(false)
 
   useEffect(() => {
     void api.soloAppId().then(setSoloId)
@@ -133,8 +136,9 @@ export default function TrayPanel() {
 
   // Reload when tray becomes visible (so toggle changes in main window are reflected instantly)
   useEffect(() => {
-    const cleanup = api.onTrayVisibilityChange((visible: boolean) => {
-      if (visible) {
+    const cleanup = api.onTrayVisibilityChange((shown: boolean) => {
+      setVisible(shown)
+      if (shown) {
         loadPanels()
       }
     })
@@ -166,24 +170,22 @@ export default function TrayPanel() {
     return <div className="p-3 text-xs text-(--color-mute)">Tool not found</div>
   }, [activeTool, miniAppPanels])
 
+  // macOS-style overlay scroll thumb: one crisp translucent pill with a hairline rim for contrast,
+  // no blur (it is OverlayScroll's aria-hidden child; its fill comes from --nonla-scrollbar-*).
+  const thumb = '[--nonla-scrollbar-size:6px]'
+  // On the light sheet: a dark pill with a light rim.
+  const thumbOnLight = `${thumb} [--nonla-scrollbar-thumb:rgba(0,0,0,0.32)] [--nonla-scrollbar-thumb-hover:rgba(0,0,0,0.48)] *:aria-hidden:shadow-[0_0_0_0.5px_rgba(255,255,255,0.6)]`
+  // On the dark glass: a light pill with a dark rim.
+  const thumbOnGlass = `${thumb} [--nonla-scrollbar-thumb:rgba(255,255,255,0.6)] [--nonla-scrollbar-thumb-hover:rgba(255,255,255,0.8)] *:aria-hidden:shadow-[0_0_0_0.5px_rgba(0,0,0,0.25)]`
+
   const headerText = 'text-[12px] font-semibold text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.5)]'
 
   return (
+    // The window is transparent over native glass (shell.rs, 16pt corners, which also shapes the
+    // system shadow); the desktop's wallpaper covers it, in the same corners.
     <div className="w-full h-full font-sans bg-transparent">
-      {/* Same wallpaper as the desktop, edge to edge. */}
-      <div className="relative size-full rounded-xl overflow-hidden flex flex-col">
-        <img
-          src={desktopBackground}
-          alt=""
-          draggable={false}
-          className="absolute inset-0 size-full object-cover object-center pointer-events-none select-none"
-        />
-
-        {/* Liquid glass edge on the two sides and the bottom: a thin light rim with a faint inner glow. None on top. */}
-        <div
-          aria-hidden
-          className="absolute inset-0 z-20 rounded-xl pointer-events-none shadow-[inset_1px_0_0_rgba(255,255,255,0.4),inset_-1px_0_0_rgba(255,255,255,0.4),inset_0_-1px_0_rgba(255,255,255,0.5),inset_10px_0_12px_-10px_rgba(255,255,255,0.18),inset_-10px_0_12px_-10px_rgba(255,255,255,0.18),inset_0_-10px_12px_-10px_rgba(255,255,255,0.22)]"
-        />
+      <div className="relative size-full rounded-2xl overflow-hidden flex flex-col">
+        <Wallpaper panel paused={!visible} />
 
         {/* Header: no bar, just the title over the wallpaper. The list needs none. */}
         {(soloId || activeTool) && (
@@ -206,38 +208,44 @@ export default function TrayPanel() {
           </div>
         )}
 
-        <div className="relative z-10 flex-1 min-h-0 overflow-y-auto">
-          {activeTool ? (
-            // A mini app's panel fills the rest edge to edge, on a light sheet: it is drawn for a light background.
-            <div className="min-h-full bg-(--color-canvas) border-t border-(--color-hairline)">
-              {renderContent()}
-            </div>
-          ) : allTools.length === 0 ? (
-            <DesktopClock compact />
-          ) : (
-            // Icons like on the desktop.
-            <div className="grid grid-cols-3 content-start gap-y-2 px-2 py-3">
-              {allTools.map((tool) => (
-                <button
-                  key={tool.id}
-                  type="button"
-                  title={tool.label}
-                  className={`${iconButtonClass} justify-self-center`}
-                  onClick={() => setActiveTool(tool.id)}
-                >
-                  <span className={plateClass(Boolean(tool.iconSvg))}>
-                    <AppIcon
-                      name={tool.iconName}
-                      svg={tool.iconSvg}
-                      size={tool.iconSvg ? 48 : 28}
-                    />
-                  </span>
-                  <span className={labelClass(false)}>{tool.label}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        {activeTool ? (
+          // A mini app's panel fills the rest edge to edge, on a light sheet: it is drawn for a light
+          // background. The sheet scrolls itself, with an overlay thumb that shows on hover or while
+          // scrolling and takes no width from the app.
+          <OverlayScroll
+            className={`z-10 flex-1 bg-(--color-canvas) border-t border-(--color-hairline) ${thumbOnLight}`}
+          >
+            {renderContent()}
+          </OverlayScroll>
+        ) : (
+          <OverlayScroll className={`z-10 flex-1 ${thumbOnGlass}`}>
+            {allTools.length === 0 ? (
+              <DesktopClock compact />
+            ) : (
+              // Icons like on the desktop.
+              <div className="grid grid-cols-3 content-start gap-y-2 px-2 py-3">
+                {allTools.map((tool) => (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    title={tool.label}
+                    className={`${iconButtonClass} justify-self-center`}
+                    onClick={() => setActiveTool(tool.id)}
+                  >
+                    <span className={plateClass(Boolean(tool.iconSvg))}>
+                      <AppIcon
+                        name={tool.iconName}
+                        svg={tool.iconSvg}
+                        size={tool.iconSvg ? 48 : 28}
+                      />
+                    </span>
+                    <span className={labelClass(false)}>{tool.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </OverlayScroll>
+        )}
       </div>
     </div>
   )

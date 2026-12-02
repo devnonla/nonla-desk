@@ -16,6 +16,7 @@ mod shell;
 mod solo;
 mod source;
 mod updater;
+mod wallpaper;
 
 use tauri::RunEvent;
 
@@ -100,6 +101,11 @@ pub fn run() {
             commands::install_standalone,
             commands::uninstall_standalone,
             commands::open_standalone,
+            commands::get_wallpaper,
+            commands::list_wallpapers,
+            commands::use_wallpaper,
+            commands::remove_wallpaper,
+            commands::add_wallpaper,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nonla Desk");

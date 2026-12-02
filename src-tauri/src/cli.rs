@@ -21,6 +21,8 @@ const GUIDE_SHARE: &str =
     include_str!("../../plugins/nonla-desk/skills/nonla-share/references/share.md");
 const GUIDE_REVIEW: &str =
     include_str!("../../plugins/nonla-desk/skills/nonla-share/references/review.md");
+const GUIDE_WALLPAPER: &str =
+    include_str!("../../plugins/nonla-desk/skills/nonla-desk/references/wallpaper.md");
 
 #[derive(Parser)]
 #[command(
@@ -194,11 +196,65 @@ enum Cmd {
     },
     /// App version, JS runtime (Bun/Node) and paths
     Status,
-    /// Print a guide: develop (default), icon, share or review
+    /// Desktop wallpapers: scenes (canvas scripts) and images, one of them in use.
+    /// See `nonladesk guide wallpaper`.
+    Wallpaper {
+        #[command(subcommand)]
+        action: Option<WallpaperCmd>,
+    },
+    /// Print a guide: develop (default), icon, wallpaper, share or review
     Guide {
-        #[arg(value_parser = ["develop", "icon", "share", "review"])]
+        #[arg(value_parser = ["develop", "icon", "wallpaper", "share", "review"])]
         topic: Option<String>,
     },
+}
+
+/// A wallpaper is a `scene` (a canvas script: add, remove, edit its code) or an `image`
+/// (add or remove).
+#[derive(Subcommand)]
+enum WallpaperCmd {
+    /// List the wallpapers, their type, and the one in use
+    #[command(alias = "ls")]
+    List,
+    /// Add FILE: a .js file is a scene, a png, jpg, webp or gif an image
+    Add {
+        file: PathBuf,
+        /// Lowercase with hyphens (default: from the file name)
+        #[arg(long)]
+        id: Option<String>,
+        /// Use it right away
+        #[arg(long = "use")]
+        use_it: bool,
+    },
+    /// Print a scene's code
+    Code { id: String },
+    /// Edit a scene's code. Full: replace it all with FILE (or stdin, "-" or omitted).
+    /// Replace: --old TEXT --new TEXT changes one exact match (all of them with --all)
+    #[command(alias = "edit_code")]
+    EditCode {
+        id: String,
+        /// The new code (full mode)
+        #[arg(conflicts_with = "old")]
+        file: Option<PathBuf>,
+        /// Text to find; it must appear exactly once (replace mode)
+        #[arg(long)]
+        old: Option<String>,
+        /// What replaces it (replace mode; default: nothing)
+        #[arg(long, requires = "old")]
+        new: Option<String>,
+        /// Replace every match of --old
+        #[arg(long, requires = "old")]
+        all: bool,
+    },
+    /// Use a wallpaper on the desktop; `default` is the built-in artwork. With --panel, in the
+    /// menu bar panel instead (`desktop`: the same as the desktop, the default)
+    Use {
+        id: String,
+        #[arg(long)]
+        panel: bool,
+    },
+    /// Delete a wallpaper (an image's file too)
+    Remove { id: String },
 }
 
 /// True when this process should act as the CLI rather than the app.
@@ -238,6 +294,60 @@ fn read_source(path: &Path) -> Result<String, String> {
         return Ok(s);
     }
     std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn print_wallpaper(w: &Value) {
+    let bytes = w["bytes"].as_u64().unwrap_or(0);
+    let size = if bytes < 1024 {
+        format!("{bytes} B")
+    } else {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    };
+    let mark = format!(
+        "{}{}",
+        if w["active"].as_bool() == Some(true) {
+            "D"
+        } else {
+            " "
+        },
+        if w["panel"].as_bool() == Some(true) {
+            "P"
+        } else {
+            " "
+        }
+    );
+    println!(
+        "{mark} {:<24} {:<6} {size:>9}  updated {}",
+        w["id"].as_str().unwrap_or_default(),
+        w["type"].as_str().unwrap_or_default(),
+        w["updatedAt"].as_str().unwrap_or_default()
+    );
+    if let Some(path) = w["path"].as_str() {
+        println!("    {path}");
+    }
+}
+
+/// D: in use on the desktop, P: in the menu bar panel.
+fn print_wallpapers(v: &Value) {
+    let desktop_default = v["active"].is_null();
+    let panel_default = match v["panel"].as_str() {
+        Some(p) => p == "default",
+        None => desktop_default,
+    };
+    println!(
+        "{}{} {:<24} built-in artwork",
+        if desktop_default { "D" } else { " " },
+        if panel_default { "P" } else { " " },
+        "default"
+    );
+    for w in v["items"].as_array().into_iter().flatten() {
+        print_wallpaper(w);
+    }
+    if v["panel"].is_null() {
+        println!("(D desktop, P menu bar panel: the same as the desktop)");
+    } else {
+        println!("(D desktop, P menu bar panel)");
+    }
 }
 
 fn read_icon(path: &Path) -> Result<String, String> {
@@ -291,6 +401,7 @@ fn execute(cli: &Cli) -> Result<i32, String> {
                     Some("icon") => GUIDE_ICON,
                     Some("share") => GUIDE_SHARE,
                     Some("review") => GUIDE_REVIEW,
+                    Some("wallpaper") => GUIDE_WALLPAPER,
                     _ => GUIDE_DEVELOP,
                 }
             );
@@ -775,6 +886,79 @@ fn execute(cli: &Cli) -> Result<i32, String> {
                     short_commit(&s("commit"))
                 );
             });
+            Ok(0)
+        }
+        Cmd::Wallpaper { action } => {
+            match action {
+                None | Some(WallpaperCmd::List) => {
+                    out(&call("wallpaper", json!({}))?, &print_wallpapers);
+                }
+                Some(WallpaperCmd::Add { file, id, use_it }) => {
+                    let name = file
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("wallpaper");
+                    let mut args =
+                        json!({ "action": "add", "name": name, "id": id, "use": use_it });
+                    if file
+                        .extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("js"))
+                    {
+                        args["scene"] = read_source(file)?.into();
+                    } else {
+                        use base64::Engine;
+                        let bytes =
+                            std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+                        args["image"] = base64::engine::general_purpose::STANDARD
+                            .encode(bytes)
+                            .into();
+                    }
+                    let v = call("wallpaper", args)?;
+                    out(&v, &|v| {
+                        if v.get("items").is_some() {
+                            print_wallpapers(v)
+                        } else {
+                            print_wallpaper(v)
+                        }
+                    });
+                }
+                Some(WallpaperCmd::Code { id }) => {
+                    let v = call("wallpaper", json!({ "action": "code", "id": id }))?;
+                    out(&v, &|v| {
+                        print!("{}", v["code"].as_str().unwrap_or_default())
+                    });
+                }
+                Some(WallpaperCmd::EditCode {
+                    id,
+                    file,
+                    old,
+                    new,
+                    all,
+                }) => {
+                    let args = match old {
+                        Some(old) => json!({
+                            "action": "edit-code", "id": id, "old": old,
+                            "new": new.as_deref().unwrap_or(""), "all": all,
+                        }),
+                        None => {
+                            let code = read_source(file.as_deref().unwrap_or(Path::new("-")))?;
+                            json!({ "action": "edit-code", "id": id, "code": code })
+                        }
+                    };
+                    out(&call("wallpaper", args)?, &print_wallpaper);
+                }
+                Some(WallpaperCmd::Use { id, panel }) => {
+                    let v = call(
+                        "wallpaper",
+                        json!({ "action": "use", "id": id, "panel": panel }),
+                    )?;
+                    out(&v, &print_wallpapers);
+                }
+                Some(WallpaperCmd::Remove { id }) => {
+                    let v = call("wallpaper", json!({ "action": "remove", "id": id }))?;
+                    out(&v, &print_wallpapers);
+                }
+            }
             Ok(0)
         }
         Cmd::Status => {

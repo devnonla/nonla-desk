@@ -4,6 +4,7 @@ import { forgetGeometry } from '@/lib/window-geometry'
 import { DesktopWindow } from './components/desktop/DesktopWindow'
 import { IMPORT_ICON_SVG } from './components/desktop/ImportIcon'
 import type { AppItem } from './components/desktop/types'
+import { WALLPAPERS_ICON_SVG } from './components/desktop/WallpapersIcon'
 import Dashboard from './components/layout/Dashboard'
 import { useMiniAppChanges } from './hooks/useMiniAppChanges'
 import { type DeskWindow, useWindows, WindowsProvider } from './hooks/useWindows'
@@ -15,6 +16,7 @@ const MiniAppRenderer = lazy(loadRenderer)
 const MiniAppViewer = lazy(() => import('./components/tools/MiniAppViewer'))
 const AboutWindow = lazy(() => import('./components/tools/AboutWindow'))
 const ImportWindow = lazy(() => import('./components/tools/ImportWindow'))
+const WallpapersWindow = lazy(() => import('./components/tools/WallpapersWindow'))
 
 function WindowFallback() {
   return (
@@ -32,6 +34,8 @@ export interface MiniAppInfo extends AppItem {
 function windowLabel(w: DeskWindow, app: MiniAppInfo | undefined) {
   if (w.kind === 'about') return { title: 'Nonla Desk', icon: undefined, iconSvg: null }
   if (w.kind === 'import') return { title: 'Import', icon: '📥', iconSvg: IMPORT_ICON_SVG }
+  if (w.kind === 'wallpapers')
+    return { title: 'Wallpapers', icon: '🖼️', iconSvg: WALLPAPERS_ICON_SVG }
   const name = app?.name ?? 'Mini app'
   return {
     title: w.kind === 'info' ? `${name} — Details` : name,
@@ -80,8 +84,8 @@ function AppShell() {
         open('about')
         return
       }
-      if (tool === 'import') {
-        open('import')
+      if (tool === 'import' || tool === 'wallpapers') {
+        open(tool)
         return
       }
       if (!tool.startsWith('mini/')) return
@@ -135,7 +139,9 @@ function AppShell() {
                     ? 'nonla-about'
                     : w.kind === 'import'
                       ? 'nonla-import'
-                      : w.appId
+                      : w.kind === 'wallpapers'
+                        ? 'nonla-wallpapers'
+                        : w.appId
                 }
                 onFocus={() => focus(w.key)}
                 onClose={() => close(w.key)}
@@ -147,6 +153,8 @@ function AppShell() {
                       <AboutWindow />
                     ) : w.kind === 'import' ? (
                       <ImportWindow />
+                    ) : w.kind === 'wallpapers' ? (
+                      <WallpapersWindow />
                     ) : w.kind === 'app' && w.appId ? (
                       <MiniAppRenderer appId={w.appId} />
                     ) : (

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use tauri::image::Image;
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::window::Color;
+use tauri::window::{Color, Effect, EffectState, EffectsBuilder};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, Rect, TitleBarStyle, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
@@ -126,8 +126,10 @@ fn create_menu(app: &AppHandle) -> tauri::Result<()> {
         .paste()
         .select_all()
         .build()?;
+    let wallpapers = MenuItemBuilder::with_id("wallpapers", "Wallpapers…").build(app)?;
     let view = SubmenuBuilder::new(app, "View")
         .item(&home)
+        .item(&wallpapers)
         .separator()
         .fullscreen()
         .build()?;
@@ -147,6 +149,7 @@ fn create_menu(app: &AppHandle) -> tauri::Result<()> {
         "home" => navigate(app, ""),
         "import" => navigate(app, "import"),
         "about" => navigate(app, "about"),
+        "wallpapers" => navigate(app, "wallpapers"),
         "learn" => {
             use tauri_plugin_opener::OpenerExt;
             let _ = app
@@ -164,6 +167,9 @@ fn create_menu(app: &AppHandle) -> tauri::Result<()> {
 /// that caused it, so it should not re-open the panel.
 static LAST_BLUR: Mutex<Option<Instant>> = Mutex::new(None);
 
+/// Corner radius of the panel's native glass, matched by `rounded-2xl` in `TrayPanel.tsx`.
+const PANEL_RADIUS: f64 = 16.0;
+
 pub fn create_tray_panel(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let win = WebviewWindowBuilder::new(app, TRAY, WebviewUrl::App("index.html".into()))
         .title("Nonla Desk Panel")
@@ -177,9 +183,17 @@ pub fn create_tray_panel(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .always_on_top(true)
         .skip_taskbar(true)
         .visible_on_all_workspaces(true)
-        // No system shadow: it adds a light border line around the rounded wallpaper.
-        .shadow(false)
+        // Native glass in rounded corners shapes the window, so the system shadow and its hairline
+        // rim follow them; the desktop's wallpaper is drawn over it (TrayPanel.tsx).
         .transparent(true)
+        .shadow(true)
+        .effects(
+            EffectsBuilder::new()
+                .effect(Effect::HudWindow)
+                .state(EffectState::Active)
+                .radius(PANEL_RADIUS)
+                .build(),
+        )
         .build()?;
 
     let a = app.clone();

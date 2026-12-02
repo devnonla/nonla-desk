@@ -9,7 +9,7 @@ use tokio::sync::oneshot;
 use crate::backend::{self, LogEntry};
 use crate::miniapp::{self, CreateInput, UpdateInput};
 use crate::ops::{self, EnableResult};
-use crate::{bundle, check, shell, solo, updater};
+use crate::{bundle, check, shell, solo, updater, wallpaper};
 
 #[tauri::command]
 pub fn app_version(app: AppHandle) -> String {
@@ -254,4 +254,56 @@ pub async fn uninstall_standalone(app: AppHandle, id: String) -> Result<bool, St
 #[tauri::command]
 pub fn open_standalone(id: String) -> Result<(), String> {
     bundle::open(&id)
+}
+
+/// A wallpaper to draw: `{id, type: "image", src}` or `{id, type: "scene", code}`. Without `id`,
+/// the one in use on the desktop (or the panel with `panel`), or null for the built-in artwork.
+#[tauri::command]
+pub fn get_wallpaper(id: Option<String>, panel: Option<bool>) -> Result<Value, String> {
+    wallpaper::load(id.as_deref(), panel.unwrap_or(false))
+}
+
+/// Every wallpaper and the one in use.
+#[tauri::command]
+pub fn list_wallpapers() -> Result<Value, String> {
+    wallpaper::list()
+}
+
+/// Use a wallpaper on the desktop or, with `panel`, in the menu bar panel (`default` = the built-in
+/// artwork, `desktop` = the panel follows the desktop).
+#[tauri::command]
+pub fn use_wallpaper(app: AppHandle, id: String, panel: Option<bool>) -> Result<Value, String> {
+    let list = wallpaper::activate(&id, panel.unwrap_or(false))?;
+    ops::wallpaper_changed(&app, None);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn remove_wallpaper(app: AppHandle, id: String) -> Result<Value, String> {
+    let list = wallpaper::remove(&id)?;
+    ops::wallpaper_changed(&app, Some(&id));
+    Ok(list)
+}
+
+/// Pick an image or a `.js` scene and add it. Returns the new wallpaper, or None if cancelled.
+#[tauri::command]
+pub async fn add_wallpaper(app: AppHandle) -> Result<Option<Value>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = oneshot::channel();
+    app.dialog()
+        .file()
+        .add_filter(
+            "Image or scene",
+            &["png", "jpg", "jpeg", "webp", "gif", "js"],
+        )
+        .pick_file(move |p| {
+            let _ = tx.send(p);
+        });
+    let Some(path) = rx.await.ok().flatten() else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    let item = wallpaper::add_file(&path)?;
+    ops::wallpaper_changed(&app, item["id"].as_str());
+    Ok(Some(item))
 }

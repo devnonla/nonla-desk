@@ -1,6 +1,5 @@
 import type React from 'react'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import desktopBackground from '@/assets/desktop-bg.jpg'
 import { api } from '@/lib/api'
 import { queueZip } from '@/lib/import-queue'
 import { useWindows } from '../../hooks/useWindows'
@@ -11,7 +10,10 @@ import { DesktopIcon } from '../desktop/DesktopIcon'
 import { ImportIcon } from '../desktop/ImportIcon'
 import { TopBar } from '../desktop/TopBar'
 import type { AppItem } from '../desktop/types'
+import { Wallpaper } from '../desktop/Wallpaper'
+import { WallpapersIcon } from '../desktop/WallpapersIcon'
 import { confirm } from '../ui/ConfirmDialog'
+import { ContextMenu } from '../ui/ContextMenu'
 import { toast } from '../ui/Toast'
 
 // Only shown on an empty desktop; it pulls in the code block highlighter.
@@ -37,6 +39,8 @@ interface DashboardProps {
 export default function Dashboard({ apps, loading, loadApps }: DashboardProps) {
   const { windows, focused, open, closeApp } = useWindows()
   const [dragOver, setDragOver] = useState(false)
+  // Right-click on the empty desktop, like Finder's "Change Wallpaper…".
+  const [deskMenu, setDeskMenu] = useState<{ x: number; y: number } | null>(null)
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false)
 
   // The app of the top-most window is the "selected" desktop icon.
@@ -177,15 +181,14 @@ export default function Dashboard({ apps, loading, loadApps }: DashboardProps) {
         setDragOver(false)
       }}
       onDrop={handleDrop}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        setDeskMenu({ x: e.clientX, y: e.clientY })
+      }}
       className="absolute inset-0 overflow-hidden bg-[#f6c28b]"
     >
-      {/* Same artwork as the open-agent-hands sign-in screen. */}
-      <img
-        src={desktopBackground}
-        alt=""
-        draggable={false}
-        className="absolute inset-0 size-full object-cover object-center pointer-events-none select-none"
-      />
+      {/* The built-in artwork (shared with the open-agent-hands sign-in screen) or `nonladesk wallpaper`. */}
+      <Wallpaper />
       {dragOver ? (
         <div
           aria-hidden="true"
@@ -216,7 +219,23 @@ export default function Dashboard({ apps, loading, loadApps }: DashboardProps) {
           active={windows.some((w) => w.kind === 'import')}
           onOpen={() => open('import')}
         />
+        <WallpapersIcon
+          active={windows.some((w) => w.kind === 'wallpapers')}
+          onOpen={() => open('wallpapers')}
+        />
       </nav>
+
+      <ContextMenu
+        open={Boolean(deskMenu)}
+        x={deskMenu?.x ?? 0}
+        y={deskMenu?.y ?? 0}
+        label="Desktop actions"
+        onClose={() => setDeskMenu(null)}
+        items={[
+          { key: 'wallpapers', label: 'Change Wallpaper…', onSelect: () => open('wallpapers') },
+          { key: 'import', label: 'Import Mini App…', onSelect: () => open('import') },
+        ]}
+      />
 
       <DesktopCommandPalette
         isOpen={isCommandPaletteOpen}

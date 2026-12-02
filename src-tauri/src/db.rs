@@ -1,6 +1,6 @@
 //! SQLite store. Holds mini app metadata, per-app key/value storage, global
 //! configuration, and the tables mini app backends create via `ctx.db`
-//! (prefixed `miniapp_<id8>_`). Mini app code lives on disk, not here.
+//! (prefixed `miniapp_<id8>_`), and the desktop wallpapers. Mini app code lives on disk, not here.
 
 use std::fs;
 use std::sync::{Mutex, OnceLock};
@@ -38,6 +38,16 @@ CREATE TABLE IF NOT EXISTS mini_app_storage (
   value TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE(app_id, key)
+);
+-- Desktop wallpapers (`wallpaper.rs`): a scene's source, or the format of an image kept in
+-- `~/.nonla-desk/wallpapers/<id>.<format>`. The one in use is the `wallpaper.active` configuration.
+CREATE TABLE IF NOT EXISTS wallpapers (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL CHECK (type IN ('scene', 'image')),
+  code TEXT,
+  format TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 DROP TABLE IF EXISTS agents;
 DROP TABLE IF EXISTS llm_providers;
