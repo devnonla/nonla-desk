@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-02
+
+### Added
+- Wallpapers: the desktop and the menu bar panel each draw one, or the built-in artwork. A wallpaper is a scene (a canvas script that draws and may animate the background) or an image (png, jpg, webp, gif)
+- `nonladesk wallpaper`: `list`, `add <file> [--use]`, `use <id>|default [--panel]`, `remove`; for scenes `code <id>` and `edit-code <id>`, which replaces the whole code or, with `--old`/`--new`, one exact match. The guide is `nonladesk guide wallpaper`
+- A Wallpapers window with previews, a Desktop and a Menu bar panel tab, and Add…: open it from its desktop icon, the desktop's right-click menu or View → Wallpapers…
+- The menu bar panel can use its own wallpaper; by default it follows the desktop
+- A scene runs in a worker, away from the desktop: if it throws or stops responding, the built-in artwork is shown instead. Images are recognised by their content, not their file name
+
+### Changed
+- The menu bar panel sits on native glass with the system shadow, and its scrollbar is a thin overlay that shows on hover
+
+### Fixed
+- The menu bar panel's scrollbar no longer sits on the wallpaper beside a mini app's panel
+
 ## [0.7.0] - 2026-12-01
 
 ### Added
