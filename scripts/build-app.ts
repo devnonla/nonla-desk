@@ -12,7 +12,18 @@
  * signed, its .sig for scripts/updater-manifest.ts.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { $ } from 'bun'
 
@@ -61,6 +72,69 @@ if (updater) {
   )
 }
 
+// macOS ties privacy permissions to the code signature; an ad-hoc one changes with
+// every build, so the self-signed "Nonla Desk Local" certificate keeps permissions
+// across rebuilds and updates. Identity: APPLE_SIGNING_IDENTITY ("-" = ad-hoc), else
+// that certificate from APPLE_CERTIFICATE (base64 .p12 + APPLE_CERTIFICATE_PASSWORD;
+// CI) or from the keychain, else ad-hoc. Never picks another certificate.
+const LOCAL_IDENTITY = 'Nonla Desk Local'
+const certificate = process.env.APPLE_CERTIFICATE?.trim()
+// Tauri's own APPLE_CERTIFICATE import only accepts trusted certificates, and a
+// self-signed one is not: import it into a temporary keychain here instead.
+env.APPLE_CERTIFICATE = undefined
+env.APPLE_CERTIFICATE_PASSWORD = undefined
+
+let cleanupKeychain = async () => {}
+const importCertificate = async (base64: string) => {
+  const dir = mkdtempSync(join(tmpdir(), 'nonla-sign-'))
+  const keychain = join(dir, 'signing.keychain-db')
+  const p12 = join(dir, 'certificate.p12')
+  const password = randomBytes(24).toString('hex')
+  writeFileSync(p12, Buffer.from(base64, 'base64'))
+  const before = (await $`security list-keychains -d user`.quiet().text())
+    .split('\n')
+    .map((line) => line.trim().replace(/^"|"$/g, ''))
+    .filter(Boolean)
+  cleanupKeychain = async () => {
+    await $`security list-keychains -d user -s ${before}`.nothrow().quiet()
+    await $`security delete-keychain ${keychain}`.nothrow().quiet()
+    rmSync(dir, { recursive: true, force: true })
+  }
+  await $`security create-keychain -p ${password} ${keychain}`.quiet()
+  await $`security set-keychain-settings -lut 21600 ${keychain}`.quiet()
+  await $`security unlock-keychain -p ${password} ${keychain}`.quiet()
+  await $`security import ${p12} -k ${keychain} -P ${process.env.APPLE_CERTIFICATE_PASSWORD ?? ''} -T /usr/bin/codesign`.quiet()
+  await $`security set-key-partition-list -S apple-tool:,apple: -s -k ${password} ${keychain}`.quiet()
+  await $`security list-keychains -d user -s ${keychain} ${before}`.quiet()
+  const hash = (await $`security find-identity -p codesigning ${keychain}`.quiet().text()).match(
+    /\b([0-9A-F]{40})\b/,
+  )?.[1]
+  if (!hash) throw new Error('APPLE_CERTIFICATE holds no code signing identity.')
+  return hash
+}
+const hasLocalIdentity = async () =>
+  (await $`security find-identity -p codesigning`.nothrow().quiet().text()).includes(
+    `"${LOCAL_IDENTITY}"`,
+  )
+
+const override = process.env.APPLE_SIGNING_IDENTITY?.trim()
+const identity =
+  override ||
+  (certificate
+    ? await importCertificate(certificate)
+    : (await hasLocalIdentity())
+      ? LOCAL_IDENTITY
+      : undefined)
+if (identity && identity !== '-') {
+  env.APPLE_SIGNING_IDENTITY = identity
+  console.log(`Signing with ${identity}${certificate && !override ? ' (APPLE_CERTIFICATE)' : ''}`)
+} else {
+  env.APPLE_SIGNING_IDENTITY = undefined
+  console.log(
+    `No signing identity ("${LOCAL_IDENTITY}" not in the keychain): ad-hoc signature, macOS asks for permissions again after rebuilds.`,
+  )
+}
+
 const tauriArgs = [
   '--target',
   target,
@@ -69,7 +143,11 @@ const tauriArgs = [
   ...(flag('--debug') ? ['--debug'] : []),
   ...configArgs,
 ]
-await $`bunx tauri build ${tauriArgs}`.cwd(root).env(env)
+try {
+  await $`bunx tauri build ${tauriArgs}`.cwd(root).env(env)
+} finally {
+  await cleanupKeychain()
+}
 
 const bundle = join(root, 'src-tauri', 'target', target, profile, 'bundle')
 console.log(`\nApp ready in ${bundle}`)

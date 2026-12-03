@@ -198,6 +198,8 @@ bun run build
 bunx tauri build --debug --bundles app
 ```
 
+**Code signing.** macOS ties privacy permissions (notifications, files, camera…) to the code signature. An ad-hoc signature changes with every build, so macOS asks again after each rebuild. If your keychain has a code signing certificate named `Nonla Desk Local`, `bun run build` and `bun dev` sign with it and permissions stick. Make one in Keychain Access → Certificate Assistant → Create a Certificate…, name `Nonla Desk Local`, type "Code Signing" (self-signed is enough). Without it the build stays ad-hoc. To use another certificate set `APPLE_SIGNING_IDENTITY="<name or SHA-1>"`; `APPLE_SIGNING_IDENTITY=-` forces ad-hoc. CI signs releases with the certificate in the `APPLE_CERTIFICATE` (base64 `.p12`) and `APPLE_CERTIFICATE_PASSWORD` secrets; without them releases are ad-hoc.
+
 ### Project structure
 
 ```
