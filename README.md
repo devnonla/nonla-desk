@@ -18,36 +18,37 @@
 </p>
 
 <p align="center">
-  <a href="#-install">Install</a> ·
-  <a href="#-how-it-works">How it works</a> ·
-  <a href="#-the-nonladesk-cli">CLI</a> ·
-  <a href="#-development">Development</a>
+  <a href="#turn-any-mini-app-into-a-native-mac-app">Native apps</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#the-nonladesk-cli">CLI</a> ·
+  <a href="#development">Development</a>
 </p>
 
 <p align="center">
   <img src="docs/images/desktop.webp" alt="Nonla Desk on a Mac: a sunset desktop with a clock and one icon per mini app, and mini apps installed as their own apps in the Dock" width="100%">
 </p>
 
-## ✨ Why Nonla Desk
+## Why Nonla Desk
 
 <table>
   <tr>
     <td width="33%" valign="top">
-      <h4>🧩 Tools on demand</h4>
+      <h4>Tools on demand</h4>
       A tool is a <b>mini app</b>: a React window, an optional background process and an optional menu bar panel. Your agent writes it, checks it and reloads it while you watch.
     </td>
     <td width="33%" valign="top">
-      <h4>🏠 Local and private</h4>
+      <h4>Local and private</h4>
       Code lives in <code>~/.nonla-desk</code>, data in a local SQLite database. No server, no account, no API key.
     </td>
     <td width="33%" valign="top">
-      <h4>🍎 Feels like a Mac app</h4>
+      <h4>Feels like a Mac app</h4>
       Menu bar icon, a panel for quick tools, and any mini app can become its own app in the Dock.
     </td>
   </tr>
 </table>
 
-## 🖼️ A look inside
+## A look inside
 
 <table>
   <tr>
@@ -72,9 +73,37 @@
   </tr>
 </table>
 
-## 📥 Install
+## Turn any mini app into a native Mac app
 
-### 🤖 With your agent (recommended)
+A mini app doesn't have to live inside Nonla Desk. One command makes it **a real Mac app of its own**: a `.app` in `~/Applications/Nonla Apps` with its own name, icon, window, menu bar and Dock icon. Open it from Spotlight or the Dock like any other app, even when Nonla Desk is closed.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/native-app.webp" alt="Color Picker installed as its own Mac app: its own window, its name in the menu bar and its icon in the Dock">
+      <br><sub><b>Its own app</b>: window, menu bar and Dock icon, no Nonla Desk in sight</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/native-app-panel.webp" alt="Color Picker's own menu bar icon with its panel open: history and pick from screen, no window">
+      <br><sub><b>Its own menu bar icon</b>: close the window and the panel stays one click away</sub>
+    </td>
+  </tr>
+</table>
+
+```bash
+nonladesk install color-picker --open   # build the .app and launch it
+nonladesk uninstall color-picker        # remove the .app (the mini app stays in Nonla Desk)
+```
+
+Or click **Add to Applications** in the app's details window, or just ask your agent: *"Make Color Picker a native Mac app."*
+
+- **A menu bar app, if it has a panel.** It gets its own icon in the menu bar. Close the window and it keeps running there, without a Dock icon.
+- **Same app, same data.** The native app and the desktop share the app's code and data. When your agent changes the app, the native app picks it up within a second. Its backend runs in one place at a time: the native app takes it over while it is open.
+- **Always up to date.** The `.app` is rebuilt when the app's name or icon changes and after Nonla Desk updates itself.
+
+## Install
+
+### With your agent (recommended)
 
 Paste this into Claude Code:
 
@@ -116,27 +145,27 @@ curl -fsSL https://raw.githubusercontent.com/devnonla/nonla-desk/main/scripts/in
 
 Nonla Desk updates itself: it checks GitHub releases 15 seconds after launch and every 10 minutes. A red dot on the **Nonla Desk** icon means an update is ready, and the menu bar icon has **Check for Updates…**.
 
-## 🔧 How it works
+## How it works
 
 Your agent never touches the app directly. It talks to the `nonladesk` CLI, and the CLI talks to the running app over a local socket (it starts the app if it is closed).
 
 ```mermaid
 flowchart LR
-  A["🤖 Coding agent<br/>Claude Code · Cursor · Codex"] -- "create · write · check · reload" --> B["⌨️ nonladesk CLI"]
-  B -- "local socket" --> C["🖥️ Nonla Desk"]
-  C --> D["🪟 Window<br/>React UI"]
-  C --> E["⚙️ Backend<br/>Bun or Node.js"]
-  C --> F["📍 Menu bar panel"]
-  E --- G[("🗄️ SQLite")]
+  A["Coding agent<br/>Claude Code · Cursor · Codex"] -- "create · write · check · reload" --> B["nonladesk CLI"]
+  B -- "local socket" --> C["Nonla Desk"]
+  C --> D["Window<br/>React UI"]
+  C --> E["Backend<br/>Bun or Node.js"]
+  C --> F["Menu bar panel"]
+  E --- G[("SQLite")]
 ```
 
-1. **Add the plugin to your agent** (see [Install](#-with-your-agent-recommended)).
+1. **Add the plugin to your agent** (see [Install](#with-your-agent-recommended)).
 2. **Ask for a tool.** The agent writes the files through the CLI, checks them, enables the app and opens it for you.
 3. **Keep it around.** Nonla Desk lives in the menu bar: closing the window keeps it running, and the Dock icon steps aside until you open the window again.
 
 While the desktop has no mini apps, a card explains how to start. Make sure `~/.local/bin` is on your `PATH`.
 
-## 💻 The `nonladesk` CLI
+## The `nonladesk` CLI
 
 Mini apps are built through this CLI, by your agent: it creates and edits the files, checks them and reloads the app. `nonladesk guide` prints the guide your agent reads first ([the same text is here](plugins/nonla-desk/skills/nonla-desk/references/develop.md)).
 
@@ -161,7 +190,7 @@ Add `--json` for raw output. `nonladesk --help` lists everything.
 
 Handy shortcuts in the app: **⌘K** search and open, **⌘O** import a mini app, **⌘B** back to all apps.
 
-## 🚀 Development
+## Development
 
 ### Prerequisites
 
@@ -242,10 +271,10 @@ nonla-desk/
 | `bun run format` | Format code |
 | `bun run check` | Lint + format (auto-fix) |
 
-## 🤝 Contributing
+## Contributing
 
 Contributions are welcome! Please read the [Contributing Guide](CONTRIBUTING.md) before submitting a Pull Request.
 
-## 📄 License
+## License
 
 This project is licensed under the [MIT License](LICENSE).
