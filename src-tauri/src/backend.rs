@@ -43,6 +43,40 @@ struct Instance {
 static INSTANCES: LazyLock<Mutex<HashMap<String, Instance>>> = LazyLock::new(Default::default);
 static GEN: AtomicU64 = AtomicU64::new(0);
 
+// ─── Protocol lines ──────────────────────────────────────────────────────────
+
+/// How much of an unreadable message is logged: it can be megabytes long.
+const BAD_LINE_PREVIEW: usize = 200;
+
+enum Stdout {
+    Message(Value),
+    /// A log stream and its text.
+    Log(&'static str, String),
+    Blank,
+}
+
+/// One line of a backend's stdout. A message that cannot be parsed is dropped, but never quietly.
+fn read_stdout(line: &str) -> Stdout {
+    match line
+        .strip_prefix('\u{1e}')
+        .map(serde_json::from_str::<Value>)
+    {
+        Some(Ok(msg)) => Stdout::Message(msg),
+        Some(Err(e)) => {
+            let preview: String = line.chars().skip(1).take(BAD_LINE_PREVIEW).collect();
+            Stdout::Log(
+                "error",
+                format!(
+                    "Dropped a message from the backend ({} bytes), invalid JSON: {e}. Starts with: {preview}",
+                    line.len() - 1
+                ),
+            )
+        }
+        None if line.trim().is_empty() => Stdout::Blank,
+        None => Stdout::Log("stdout", line.to_string()),
+    }
+}
+
 // ─── Logs ────────────────────────────────────────────────────────────────────
 
 const LOG_CAP: usize = 300;
@@ -257,13 +291,10 @@ pub async fn start(app: &AppHandle, rec: &MiniApp) -> Result<(), String> {
     tauri::async_runtime::spawn(async move {
         let mut lines = BufReader::new(stdout).lines();
         while let Ok(Some(line)) = lines.next_line().await {
-            match line
-                .strip_prefix('\u{1e}')
-                .map(serde_json::from_str::<Value>)
-            {
-                Some(Ok(msg)) => handle_message(&c, msg).await,
-                _ if !line.trim().is_empty() => push_log(&c.app, &c.id, &c.name, "stdout", &line),
-                _ => {}
+            match read_stdout(&line) {
+                Stdout::Message(msg) => handle_message(&c, msg).await,
+                Stdout::Log(stream, text) => push_log(&c.app, &c.id, &c.name, stream, &text),
+                Stdout::Blank => {}
             }
         }
     });
@@ -785,7 +816,25 @@ fn run_sql(app_id: &str, kind: &str, sql: &str, params: &[Value]) -> Result<Valu
 
 #[cfg(test)]
 mod tests {
-    use super::prefix_tables;
+    use super::{prefix_tables, read_stdout, Stdout, BAD_LINE_PREVIEW};
+
+    #[test]
+    fn reports_unreadable_messages() {
+        assert!(matches!(
+            read_stdout("\u{1e}{\"type\":\"ready\"}"),
+            Stdout::Message(_)
+        ));
+        assert!(matches!(read_stdout("hello"), Stdout::Log("stdout", _)));
+        assert!(matches!(read_stdout("  "), Stdout::Blank));
+
+        // Half an emoji, as an unpatched sender would write it.
+        let bad = format!("\u{1e}{{\"t\":\"\\ud83d{}\"}}", "é".repeat(1000));
+        let Stdout::Log("error", text) = read_stdout(&bad) else {
+            panic!("expected an error log");
+        };
+        assert!(text.contains("invalid JSON"));
+        assert!(text.chars().count() < BAD_LINE_PREVIEW + 200);
+    }
 
     #[test]
     fn prefixes_table_names() {

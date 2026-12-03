@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- A mini app backend's message containing half an emoji (text cut in the middle of one) was thrown away whole; the broken character is now sent as U+FFFD and the rest arrives
+- A backend message that cannot be parsed is reported as an error in the app's logs instead of showing up as ordinary output
+- A backend sending a value JSON cannot hold (a BigInt, a circular object) no longer fails silently: `ctx.ipc.send` logs an error, and `ctx.storage` and `ctx.db` calls reject instead of never answering
+
 ## [0.8.0] - 2026-12-02
 
 ### Added

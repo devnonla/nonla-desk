@@ -39,12 +39,36 @@ if (!APP_DIR || !APP_ID) {
 
 const rawWrite = process.stdout.write.bind(process.stdout)
 
+// Text cut through an emoji leaves half a surrogate pair. JSON.stringify writes it as a `\udXXX`
+// escape, which the app's JSON parser rejects, losing the whole message: send U+FFFD instead.
+// The first alternative skips literal backslashes, so the text "\\ud83d" stays as it is.
+const LONE_SURROGATE = /(\\\\)|\\ud[89a-f][0-9a-f]{2}/g
+
+function encode(msg) {
+  return JSON.stringify(msg).replace(LONE_SURROGATE, (_, backslash) => backslash ?? '\\ufffd')
+}
+
+/**
+ * Sends one message to the app. Returns an Error, without sending anything, when the message
+ * cannot be turned into JSON (a BigInt, a circular object): the caller says so to the app author.
+ */
 function post(msg) {
+  let line
   try {
-    rawWrite(`\x1e${JSON.stringify(msg)}\n`)
+    line = `\x1e${encode(msg)}\n`
+  } catch (err) {
+    return new Error(`Could not send a '${msg.type}' message: ${err?.message || String(err)}`)
+  }
+  try {
+    rawWrite(line)
   } catch {
     // stdout closed: the app is gone
   }
+}
+
+/** An error in the app's logs, with the stack of the backend code that caused it. */
+function report(err) {
+  post({ type: 'error', message: err.message, stack: err.stack })
 }
 
 function formatArg(a) {
@@ -69,7 +93,12 @@ function sendRequest(msg) {
   return new Promise((resolve, reject) => {
     const requestId = `req_${++requestCounter}`
     pendingRequests.set(requestId, { resolve, reject })
-    post({ ...msg, requestId })
+    const err = post({ ...msg, requestId })
+    // Not sent, so no answer is coming: fail now instead of waiting forever.
+    if (err) {
+      pendingRequests.delete(requestId)
+      reject(err)
+    }
   })
 }
 
@@ -87,7 +116,9 @@ const ctx = {
 
   ipc: {
     send(channel, data) {
-      post({ type: 'ipc:send', channel, data })
+      // Logged rather than thrown: an uncaught throw here would stop and disable the app.
+      const err = post({ type: 'ipc:send', channel, data })
+      if (err) report(err)
     },
     on(channel, handler) {
       if (!ipcListeners.has(channel)) ipcListeners.set(channel, new Set())
