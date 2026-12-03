@@ -35,7 +35,8 @@ Thumbs.db
 # Editor / local tools
 .idea/
 .agents/
-.cursor/
+.claude/
+/CLAUDE.md
 
 # Project-specific
 resources/sample-miniapps/

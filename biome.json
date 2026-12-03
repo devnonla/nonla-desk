@@ -80,7 +80,7 @@
       "!**/.vite/**",
       "!**/*.json",
       "!**/sample-miniapps/**",
-      "!**/.cursor/**",
+      "!**/.claude/**",
       "!**/src-tauri/target/**",
       "!**/src-tauri/gen/**"
     ]
