@@ -12,7 +12,6 @@
 
 <p align="center">
   <a href="https://github.com/devnonla/nonla-desk/releases/latest"><img src="https://img.shields.io/github/v/release/devnonla/nonla-desk?style=flat-square&color=ffa333" alt="Release"></a>
-  <a href="https://github.com/devnonla/nonla-desk/releases"><img src="https://img.shields.io/github/downloads/devnonla/nonla-desk/total?style=flat-square&color=ffa333" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/macOS-12%2B-1a1a1a?style=flat-square&logo=apple&logoColor=white" alt="macOS 12+">
   <img src="https://img.shields.io/badge/Tauri-2-24c8db?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/devnonla/nonla-desk?style=flat-square" alt="License"></a>
@@ -26,7 +25,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/desktop.webp" alt="The Nonla Desk desktop: a sunset wallpaper with a clock and one icon per mini app" width="100%">
+  <img src="docs/images/desktop.webp" alt="Nonla Desk on a Mac: a sunset desktop with a clock and one icon per mini app, and mini apps installed as their own apps in the Dock" width="100%">
 </p>
 
 ## ✨ Why Nonla Desk
@@ -63,8 +62,8 @@
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/images/menu-bar-panel.webp" alt="The menu bar panel with quick tools" width="300">
-      <br><sub><b>A menu bar panel</b> for quick tools, over the same wallpaper</sub>
+      <img src="docs/images/menu-bar-panel.webp" alt="The menu bar panel open under the Nonla Desk icon, with the mini apps that have a panel">
+      <br><sub><b>A menu bar panel</b> for quick tools, one click from the menu bar</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/images/about.webp" alt="The Nonla Desk page with the version, update check and setup commands">
@@ -213,7 +212,7 @@ nonla-desk/
 │   ├── icons/         # app icon and menu bar icon
 │   └── resources/     # sandbox-runner.cjs (mini app backend host)
 ├── plugins/           # Claude Code plugin: skill and the mini app guide
-├── docs/images/       # screenshots used in this README
+├── docs/images/       # pictures used in this README
 └── scripts/           # install.sh
 ```
 
