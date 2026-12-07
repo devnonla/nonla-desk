@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.2] - 2026-12-07
+
+### Fixed
+- Mini apps installed as their own macOS apps no longer ask for their permissions again every time they are rebuilt (renamed, new icon, Nonla Desk updated). Each Mac now signs them with its own certificate, made the first time in a keychain of its own (`~/.nonla-desk/signing/`). Apps installed before this ask once more, after which permissions stick
+- Nonla Desk itself keeps its permissions across updates: releases are signed with a stable certificate instead of an ad-hoc signature
+- A wallpaper scene no longer shrinks into the top-left corner over a grey noise after the Mac wakes from sleep (the graphics process restarted); it redraws at full size on its own, on the desktop and in the menu bar panel
+
 ## [0.8.1] - 2026-12-03
 
 ### Fixed
