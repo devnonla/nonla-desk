@@ -13,6 +13,7 @@ mod paths;
 mod runtime;
 mod server;
 mod shell;
+mod signing;
 mod solo;
 mod source;
 mod updater;

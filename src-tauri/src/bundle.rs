@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 use crate::miniapp::{self, MiniApp};
-use crate::{backend, paths};
+use crate::{backend, paths, signing};
 
 const FALLBACK_ICNS: &[u8] = include_bytes!("../icons/icon.icns");
 
@@ -183,7 +183,7 @@ pub fn install(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
             info_plist(&rec, &exe_name),
         )
         .map_err(|e| e.to_string())?;
-        sign(&staging)
+        sign(&staging, &bundle_id(id))
     })();
     if let Err(e) = built {
         let _ = fs::remove_dir_all(&staging);
@@ -199,10 +199,23 @@ pub fn install(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
-/// Ad-hoc signature: a copied binary must be signed again to run from its new bundle.
-fn sign(bundle: &Path) -> Result<(), String> {
+/// A copied binary must be signed again to run from its new bundle. The signature must keep the
+/// same designated requirement across rebuilds or macOS asks for the app's permissions again
+/// (`signing.rs`): this Mac's own certificate, else (it could not be made) an ad-hoc signature with
+/// an explicit requirement on the bundle id instead of the default one, its hash.
+fn sign(bundle: &Path, bundle_id: &str) -> Result<(), String> {
+    match signing::sign(bundle) {
+        Ok(()) => return Ok(()),
+        Err(e) => eprintln!("[bundle] signing identity: {e}, signing ad-hoc"),
+    }
+    let requirement = format!("=designated => identifier \"{bundle_id}\"");
+    codesign(bundle, &["--sign", "-", "-r", &requirement])
+}
+
+fn codesign(bundle: &Path, args: &[&str]) -> Result<(), String> {
     let out = Command::new("codesign")
-        .args(["--force", "--deep", "--sign", "-"])
+        .args(["--force", "--deep"])
+        .args(args)
         .arg(bundle)
         .output()
         .map_err(|e| format!("codesign: {e}"))?;
