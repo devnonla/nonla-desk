@@ -6,6 +6,11 @@
  * Scenes are written for a page, so this provides what they use there: `canvas.clientWidth/Height`,
  * `window` (resize events, `devicePixelRatio`, `matchMedia`, `innerWidth/Height`),
  * `document.createElement('canvas')` for offscreen layers, and `requestAnimationFrame`.
+ *
+ * WebKit can lose the canvas's GPU context (its GPU process restarts, e.g. while the Mac sleeps).
+ * The restored 2D context has the identity transform, so a scene set up for `devicePixelRatio`
+ * draws into a corner and never repaints the rest. Scenes re-measure on `resize`, so one is sent
+ * when that is detected: a `contextrestored` event, or a transform that changed between frames.
  */
 
 type Size = { w: number; h: number; dpr: number }
@@ -30,6 +35,9 @@ const post = (m: FromWorker) => scope.postMessage(m)
 let size: Size = { w: 1, h: 1, dpr: 1 }
 let reducedMotion = false
 let failed = false
+// The scene's 2D context, and its transform at the end of the last frame.
+let ctx2d: OffscreenCanvasRenderingContext2D | null = null
+let lastTransform: DOMMatrix | null = null
 
 function fail(e: unknown) {
   if (failed) return
@@ -52,9 +60,33 @@ let paused = false
 const nativeFrame = typeof scope.requestAnimationFrame === 'function'
 const requestNative = nativeFrame ? scope.requestAnimationFrame.bind(scope) : null
 
+function rememberTransform() {
+  lastTransform = ctx2d ? ctx2d.getTransform() : null
+}
+
+function contextWasReset() {
+  if (!ctx2d || !lastTransform) return false
+  const now = ctx2d.getTransform()
+  const was = lastTransform
+  return (
+    now.a !== was.a ||
+    now.b !== was.b ||
+    now.c !== was.c ||
+    now.d !== was.d ||
+    now.e !== was.e ||
+    now.f !== was.f
+  )
+}
+
+function remeasure() {
+  lastTransform = null
+  scope.dispatchEvent(new Event('resize'))
+}
+
 function tick() {
   scheduled = false
   if (paused || failed) return
+  if (contextWasReset()) remeasure()
   const run = queue
   queue = []
   const t = performance.now()
@@ -66,6 +98,7 @@ function tick() {
       return
     }
   }
+  rememberTransform()
   schedule()
 }
 
@@ -131,6 +164,17 @@ function start(msg: Extract<ToWorker, { type: 'start' }>) {
     height: size.h,
   })
 
+  const getContext = canvas.getContext.bind(canvas) as (type: string, options?: unknown) => unknown
+  ;(canvas as unknown as Record<string, unknown>).getContext = (
+    type: string,
+    options?: unknown,
+  ) => {
+    const context = getContext(type, options)
+    if (type === '2d' && context) ctx2d = context as OffscreenCanvasRenderingContext2D
+    return context
+  }
+  canvas.addEventListener('contextrestored', remeasure)
+
   const module: { exports: unknown } = { exports: {} }
   new Function('module', 'exports', msg.code)(module, module.exports)
   const exported = module.exports as ((c: unknown) => unknown) | { default?: unknown }
@@ -139,6 +183,7 @@ function start(msg: Extract<ToWorker, { type: 'start' }>) {
     throw new Error('module.exports is not a function')
     // Its stop function is not needed: the desktop terminates the worker instead.
   ;(scene as (c: unknown) => unknown)(canvas)
+  rememberTransform()
 }
 
 scope.addEventListener('message', (e) => {
@@ -149,6 +194,7 @@ scope.addEventListener('message', (e) => {
     else if (msg.type === 'resize') {
       size = msg.size
       scope.dispatchEvent(new Event('resize'))
+      rememberTransform()
     } else if (msg.type === 'pause') {
       paused = msg.paused
       schedule()
